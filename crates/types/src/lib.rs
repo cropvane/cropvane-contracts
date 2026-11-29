@@ -4,7 +4,7 @@
 //! `cropvane-types`"); change the specification first.
 #![no_std]
 
-use soroban_sdk::{contracttype, BytesN};
+use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env, Symbol};
 
 /// About one day of ledgers at Stellar's usual 5-second close time.
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -44,6 +44,23 @@ pub fn bps_of(amount: i128, bps: u32) -> Option<i128> {
     amount
         .checked_mul(i128::from(bps))?
         .checked_div(i128::from(BPS_DENOMINATOR))
+}
+
+/// The calls the policy contract makes on the rainfall index.
+#[contractclient(name = "IndexClient")]
+pub trait IndexInterface {
+    /// The finalized rainfall for (`region`, `period`), once a quorum agreed.
+    fn finalized(env: Env, region: Symbol, period: u32) -> Option<u32>;
+}
+
+/// The calls the policy contract makes on the liquidity pool.
+#[contractclient(name = "PoolClient")]
+pub trait PoolInterface {
+    fn free_liquidity(env: Env) -> i128;
+    fn receive_premium(env: Env, from: Address, amount: i128);
+    fn reserve(env: Env, amount: i128);
+    fn release(env: Env, amount: i128);
+    fn pay(env: Env, to: Address, amount: i128);
 }
 
 /// An upgrade waiting for its time lock to pass.
