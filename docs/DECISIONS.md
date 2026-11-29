@@ -2,6 +2,15 @@
 
 Architecture and product decisions for this repo, newest first. Add an entry whenever a choice is made that the PRD, SPEC or standards do not already settle. Never edit an old entry; if a decision changes, add a new entry that supersedes it.
 
+## 2026-11-29: Ignore RUSTSEC-2026-0387 (crypto-bigint 0.5) until soroban-sdk moves past it
+
+- Status: accepted; remove when soroban-sdk no longer depends on crypto-bigint 0.5
+- Context: The first CI run's `cargo audit` failed on RUSTSEC-2026-0387, a timing variability issue in crypto-bigint 0.5.5, reached through soroban-sdk -> soroban-env-host -> elliptic-curve 0.13.
+- Options: downgrade or patch the SDK (not possible: elliptic-curve 0.13 pins crypto-bigint ^0.5); drop the audit (weakens CI); ignore this one advisory with the reason recorded.
+- Decision: ignore exactly this advisory ID in `.cargo/audit.toml`.
+- Reason: the deployed contracts link soroban-env-guest, not the host; `cargo tree --target wasm32v1-none -e normal -i crypto-bigint@0.5.5` prints nothing. The crate runs only in tests and tooling. plimsoll-contracts ignores the same advisory for the same reason.
+- Consequences: every other advisory still fails CI. Re-check at every soroban-sdk upgrade.
+
 ## 2026-11-29: soroban-sdk 29.0.1 with Rust 1.100.0 and Stellar CLI 28.1.0
 
 - Status: accepted
