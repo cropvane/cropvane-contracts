@@ -19,7 +19,8 @@ The **M** column says which milestone implements each function. Everything in th
 | --- | --- | --- |
 | Token amounts | `i128` | the asset's smallest unit (7 decimals for Stellar assets: 1 USDC = 10,000,000) |
 | Rainfall | `u32` | tenths of a millimetre (`rainfall_mm_x10`; 300 mm = 3000) |
-| Shares of the pool | `u32` basis points | 10,000 = 100% |
+| Percentages (payouts, premiums) | `u32` basis points | 10,000 = 100% |
+| Pool shares | `i128` | units of ownership of the pool; the first deposit mints one share per token unit |
 | Time | `u64` | seconds since the Unix epoch, from `env.ledger().timestamp()` |
 | Upgrade delay | `u32` | ledgers, from `env.ledger().sequence()` |
 
