@@ -9,7 +9,7 @@ use cropvane_types::{
 };
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
-    Env,
+    Env, Symbol, Vec,
 };
 
 #[contracttype]
@@ -20,6 +20,17 @@ enum DataKey {
     MaxAgeSecs,
     OracleCount,
     Oracle(Address),
+    Readings(Symbol, u32),
+    Final(Symbol, u32),
+}
+
+/// One oracle's reading for a (region, period) pair.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reading {
+    pub oracle: Address,
+    pub rainfall_mm_x10: u32,
+    pub observed_at: u64,
 }
 
 /// Errors of the index contract. Codes are fixed: append, never renumber.
@@ -53,6 +64,29 @@ pub struct OracleAdded {
 pub struct OracleRemoved {
     #[topic]
     pub oracle: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadingSubmitted {
+    #[topic]
+    pub region: Symbol,
+    #[topic]
+    pub period: u32,
+    pub oracle: Address,
+    pub rainfall_mm_x10: u32,
+    pub observed_at: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadingFinalized {
+    #[topic]
+    pub region: Symbol,
+    #[topic]
+    pub period: u32,
+    pub rainfall_mm_x10: u32,
+    pub readings: u32,
 }
 
 #[contract]
@@ -91,6 +125,38 @@ fn is_oracle(env: &Env, oracle: &Address) -> bool {
             .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
     }
     present
+}
+
+fn read_persistent<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    key: &DataKey,
+) -> Option<V> {
+    let value = env.storage().persistent().get(key);
+    if value.is_some() {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+    }
+    value
+}
+
+/// Median of the readings; the mean of the two middle values, rounded down,
+/// for an even count. `readings` holds at most `MAX_ORACLES` entries.
+fn median(readings: &Vec<Reading>) -> u32 {
+    let mut values = [0u32; MAX_ORACLES as usize];
+    let count = readings.len() as usize;
+    for (slot, reading) in values.iter_mut().zip(readings.iter()) {
+        *slot = reading.rainfall_mm_x10;
+    }
+    let sorted = &mut values[..count];
+    sorted.sort_unstable();
+    let middle = count / 2;
+    if count % 2 == 1 {
+        sorted[middle]
+    } else {
+        // Sum in u64 so two large readings cannot overflow.
+        ((u64::from(sorted[middle - 1]) + u64::from(sorted[middle])) / 2) as u32
+    }
 }
 
 #[contractimpl]
@@ -169,6 +235,89 @@ impl RainfallIndex {
 
     pub fn oracle_count(env: Env) -> u32 {
         oracle_count(&env)
+    }
+
+    /// Records `oracle`'s rainfall for (`region`, `period`). The reading that
+    /// reaches the quorum finalizes the pair with the median of all readings.
+    pub fn submit_reading(
+        env: Env,
+        oracle: Address,
+        region: Symbol,
+        period: u32,
+        rainfall_mm_x10: u32,
+        observed_at: u64,
+    ) {
+        oracle.require_auth();
+        if !is_oracle(&env, &oracle) {
+            panic_with_error!(&env, IndexError::NotOracle);
+        }
+        let now = env.ledger().timestamp();
+        if observed_at > now {
+            panic_with_error!(&env, IndexError::FutureReading);
+        }
+        let max_age: u64 = read_instance(&env, &DataKey::MaxAgeSecs);
+        if now - observed_at > max_age {
+            panic_with_error!(&env, IndexError::StaleReading);
+        }
+        let final_key = DataKey::Final(region.clone(), period);
+        if env.storage().persistent().has(&final_key) {
+            panic_with_error!(&env, IndexError::AlreadyFinalized);
+        }
+        let readings_key = DataKey::Readings(region.clone(), period);
+        let mut readings: Vec<Reading> =
+            read_persistent(&env, &readings_key).unwrap_or_else(|| Vec::new(&env));
+        if readings.iter().any(|reading| reading.oracle == oracle) {
+            panic_with_error!(&env, IndexError::DuplicateReading);
+        }
+        readings.push_back(Reading {
+            oracle: oracle.clone(),
+            rainfall_mm_x10,
+            observed_at,
+        });
+        env.storage().persistent().set(&readings_key, &readings);
+        env.storage().persistent().extend_ttl(
+            &readings_key,
+            PERSISTENT_THRESHOLD,
+            PERSISTENT_EXTEND_TO,
+        );
+
+        ReadingSubmitted {
+            region: region.clone(),
+            period,
+            oracle,
+            rainfall_mm_x10,
+            observed_at,
+        }
+        .publish(&env);
+
+        let quorum: u32 = read_instance(&env, &DataKey::Quorum);
+        if readings.len() >= quorum {
+            let value = median(&readings);
+            env.storage().persistent().set(&final_key, &value);
+            env.storage().persistent().extend_ttl(
+                &final_key,
+                PERSISTENT_THRESHOLD,
+                PERSISTENT_EXTEND_TO,
+            );
+            ReadingFinalized {
+                region,
+                period,
+                rainfall_mm_x10: value,
+                readings: readings.len(),
+            }
+            .publish(&env);
+        }
+        bump_instance(&env);
+    }
+
+    /// The finalized rainfall for (`region`, `period`), once a quorum agreed.
+    pub fn finalized(env: Env, region: Symbol, period: u32) -> Option<u32> {
+        read_persistent(&env, &DataKey::Final(region, period))
+    }
+
+    /// Every reading submitted for (`region`, `period`), in submission order.
+    pub fn readings(env: Env, region: Symbol, period: u32) -> Vec<Reading> {
+        read_persistent(&env, &DataKey::Readings(region, period)).unwrap_or_else(|| Vec::new(&env))
     }
 }
 

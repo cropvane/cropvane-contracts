@@ -2,9 +2,9 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     xdr::ScErrorType,
-    Env, Error, Event as _, IntoVal,
+    Env, Error, Event as _, IntoVal, Symbol,
 };
 
 fn deploy(
@@ -241,5 +241,180 @@ fn remove_oracle_requires_the_admin() {
             },
         }])
         .try_remove_oracle(&oracle);
+    assert_auth_failure(result);
+}
+
+const NOW: u64 = 1_780_000_000;
+
+/// An index with the given quorum, a one-day maximum age, `oracles` oracles
+/// registered and the ledger clock at `NOW`.
+fn with_oracles(
+    quorum: u32,
+    oracles: u32,
+) -> (Env, RainfallIndexClient<'static>, std::vec::Vec<Address>) {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(NOW);
+    let admin = Address::generate(&env);
+    let index = deploy(&env, &admin, quorum, 86_400);
+    let list: std::vec::Vec<Address> = (0..oracles).map(|_| Address::generate(&env)).collect();
+    for oracle in &list {
+        index.add_oracle(oracle);
+    }
+    (env, index, list)
+}
+
+fn region(env: &Env) -> Symbol {
+    Symbol::new(env, "KE_MACHAK")
+}
+
+#[test]
+fn a_reading_below_the_quorum_is_stored_but_not_final() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    index.submit_reading(&oracles[0], &region(&env), &202601, &3125, &(NOW - 60));
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&index.address),
+        std::vec![ReadingSubmitted {
+            region: region(&env),
+            period: 202601,
+            oracle: oracles[0].clone(),
+            rainfall_mm_x10: 3125,
+            observed_at: NOW - 60,
+        }
+        .to_xdr(&env, &index.address)]
+    );
+    assert_eq!(index.finalized(&region(&env), &202601), None);
+    let stored = index.readings(&region(&env), &202601);
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored.get(0).unwrap().rainfall_mm_x10, 3125);
+}
+
+#[test]
+fn the_reading_that_reaches_the_quorum_finalizes_the_median() {
+    let (env, index, oracles) = with_oracles(2, 3);
+    index.submit_reading(&oracles[0], &region(&env), &202601, &3000, &NOW);
+    index.submit_reading(&oracles[1], &region(&env), &202601, &3125, &NOW);
+
+    let events = env.events().all().filter_by_contract(&index.address);
+    assert_eq!(events.events().len(), 2);
+    assert_eq!(
+        events.events()[1],
+        ReadingFinalized {
+            region: region(&env),
+            period: 202601,
+            rainfall_mm_x10: 3062,
+            readings: 2,
+        }
+        .to_xdr(&env, &index.address)
+    );
+    // Even count: the mean of the two middle values, rounded down.
+    assert_eq!(index.finalized(&region(&env), &202601), Some(3062));
+}
+
+#[test]
+fn an_odd_quorum_takes_the_middle_reading() {
+    let (env, index, oracles) = with_oracles(3, 3);
+    for (oracle, value) in oracles.iter().zip([9000u32, 2000, 4000]) {
+        index.submit_reading(oracle, &region(&env), &202601, &value, &NOW);
+    }
+    assert_eq!(index.finalized(&region(&env), &202601), Some(4000));
+}
+
+#[test]
+fn the_median_of_two_huge_readings_does_not_overflow() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    index.submit_reading(&oracles[0], &region(&env), &1, &u32::MAX, &NOW);
+    index.submit_reading(&oracles[1], &region(&env), &1, &(u32::MAX - 1), &NOW);
+    assert_eq!(index.finalized(&region(&env), &1), Some(u32::MAX - 1));
+}
+
+#[test]
+fn regions_and_periods_are_independent() {
+    let (env, index, oracles) = with_oracles(1, 1);
+    index.submit_reading(&oracles[0], &region(&env), &202601, &100, &NOW);
+    index.submit_reading(&oracles[0], &region(&env), &202602, &200, &NOW);
+    index.submit_reading(
+        &oracles[0],
+        &Symbol::new(&env, "TZ_DODOMA"),
+        &202601,
+        &300,
+        &NOW,
+    );
+
+    assert_eq!(index.finalized(&region(&env), &202601), Some(100));
+    assert_eq!(index.finalized(&region(&env), &202602), Some(200));
+    assert_eq!(
+        index.finalized(&Symbol::new(&env, "TZ_DODOMA"), &202601),
+        Some(300)
+    );
+}
+
+#[test]
+fn submit_reading_rejects_an_unregistered_address() {
+    let (env, index, _oracles) = with_oracles(2, 2);
+    assert_eq!(
+        index.try_submit_reading(&Address::generate(&env), &region(&env), &1, &100, &NOW),
+        Err(Ok(IndexError::NotOracle.into()))
+    );
+}
+
+#[test]
+fn submit_reading_rejects_a_reading_from_the_future() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    assert_eq!(
+        index.try_submit_reading(&oracles[0], &region(&env), &1, &100, &(NOW + 1)),
+        Err(Ok(IndexError::FutureReading.into()))
+    );
+}
+
+#[test]
+fn submit_reading_accepts_the_maximum_age_and_rejects_older() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    index.submit_reading(&oracles[0], &region(&env), &1, &100, &(NOW - 86_400));
+    assert_eq!(
+        index.try_submit_reading(&oracles[1], &region(&env), &1, &100, &(NOW - 86_401)),
+        Err(Ok(IndexError::StaleReading.into()))
+    );
+}
+
+#[test]
+fn submit_reading_rejects_a_second_reading_from_the_same_oracle() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    index.submit_reading(&oracles[0], &region(&env), &1, &100, &NOW);
+    assert_eq!(
+        index.try_submit_reading(&oracles[0], &region(&env), &1, &900, &NOW),
+        Err(Ok(IndexError::DuplicateReading.into()))
+    );
+}
+
+#[test]
+fn submit_reading_rejects_readings_after_finalization() {
+    let (env, index, oracles) = with_oracles(2, 3);
+    index.submit_reading(&oracles[0], &region(&env), &1, &100, &NOW);
+    index.submit_reading(&oracles[1], &region(&env), &1, &100, &NOW);
+    assert_eq!(
+        index.try_submit_reading(&oracles[2], &region(&env), &1, &5000, &NOW),
+        Err(Ok(IndexError::AlreadyFinalized.into()))
+    );
+    assert_eq!(index.finalized(&region(&env), &1), Some(100));
+}
+
+#[test]
+fn submit_reading_requires_the_oracle_itself() {
+    let (env, index, oracles) = with_oracles(2, 2);
+    let impostor = Address::generate(&env);
+    let args = (oracles[0].clone(), region(&env), 1u32, 100u32, NOW).into_val(&env);
+    let result = index
+        .mock_auths(&[MockAuth {
+            address: &impostor,
+            invoke: &MockAuthInvoke {
+                contract: &index.address,
+                fn_name: "submit_reading",
+                args,
+                sub_invokes: &[],
+            },
+        }])
+        .try_submit_reading(&oracles[0], &region(&env), &1, &100, &NOW);
     assert_auth_failure(result);
 }
