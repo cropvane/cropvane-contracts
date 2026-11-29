@@ -354,6 +354,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cropvane-index"
+version = "0.1.0"
+dependencies = [
+ "cropvane-types",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "cropvane-types"
 version = "0.1.0"
 dependencies = [
