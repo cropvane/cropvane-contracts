@@ -79,6 +79,36 @@ pub struct Unpaused {
     pub by: Address,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PremiumReceived {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reserved {
+    pub amount: i128,
+    pub total_reserved: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Released {
+    pub amount: i128,
+    pub total_reserved: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Paid {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
 #[contract]
 pub struct LiquidityPool;
 
@@ -130,6 +160,22 @@ fn write_shares(env: &Env, provider: &Address, shares: i128) {
         env.storage()
             .persistent()
             .extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_EXTEND_TO);
+    }
+}
+
+/// Authenticates the linked policy contract: only it, as the direct caller,
+/// satisfies `require_auth` on its own address.
+fn require_policy(env: &Env) {
+    let policy: Address = match env.storage().instance().get(&DataKey::PolicyContract) {
+        Some(policy) => policy,
+        None => panic_with_error!(env, PoolError::PolicyContractNotSet),
+    };
+    policy.require_auth();
+}
+
+fn require_positive(env: &Env, amount: i128) {
+    if amount <= 0 {
+        panic_with_error!(env, PoolError::InvalidAmount);
     }
 }
 
@@ -256,6 +302,97 @@ impl LiquidityPool {
         }
         .publish(&env);
         amount
+    }
+
+    /// Takes a policy premium from `from` into the pool, raising the value of
+    /// every share. Policy contract only.
+    pub fn receive_premium(env: Env, from: Address, amount: i128) {
+        require_policy(&env);
+        // The payer authorizes too; in production their signature on
+        // `policy.buy_policy` covers this nested call.
+        from.require_auth();
+        if is_paused(&env) {
+            panic_with_error!(&env, PoolError::Paused);
+        }
+        require_positive(&env, amount);
+        let total_assets = read_i128(&env, &DataKey::TotalAssets)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, PoolError::InvalidAmount));
+        token::TokenClient::new(&env, &read_address(&env, &DataKey::Asset)).transfer(
+            &from,
+            env.current_contract_address(),
+            &amount,
+        );
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalAssets, &total_assets);
+        bump_instance(&env);
+        PremiumReceived { from, amount }.publish(&env);
+    }
+
+    /// Sets aside `amount` of free liquidity for a policy's maximum payout.
+    /// Policy contract only.
+    pub fn reserve(env: Env, amount: i128) {
+        require_policy(&env);
+        require_positive(&env, amount);
+        if amount > free_liquidity(&env) {
+            panic_with_error!(&env, PoolError::InsufficientFreeLiquidity);
+        }
+        let total_reserved = read_i128(&env, &DataKey::Reserved) + amount;
+        env.storage()
+            .instance()
+            .set(&DataKey::Reserved, &total_reserved);
+        bump_instance(&env);
+        Reserved {
+            amount,
+            total_reserved,
+        }
+        .publish(&env);
+    }
+
+    /// Returns `amount` of reserved liquidity to free liquidity. Policy
+    /// contract only.
+    pub fn release(env: Env, amount: i128) {
+        require_policy(&env);
+        require_positive(&env, amount);
+        let reserved = read_i128(&env, &DataKey::Reserved);
+        if amount > reserved {
+            panic_with_error!(&env, PoolError::ExceedsReserved);
+        }
+        let total_reserved = reserved - amount;
+        env.storage()
+            .instance()
+            .set(&DataKey::Reserved, &total_reserved);
+        bump_instance(&env);
+        Released {
+            amount,
+            total_reserved,
+        }
+        .publish(&env);
+    }
+
+    /// Pays `amount` of reserved liquidity to `to`, lowering the pool's
+    /// assets. Policy contract only.
+    pub fn pay(env: Env, to: Address, amount: i128) {
+        require_policy(&env);
+        require_positive(&env, amount);
+        let reserved = read_i128(&env, &DataKey::Reserved);
+        if amount > reserved {
+            panic_with_error!(&env, PoolError::ExceedsReserved);
+        }
+        let storage = env.storage().instance();
+        storage.set(&DataKey::Reserved, &(reserved - amount));
+        storage.set(
+            &DataKey::TotalAssets,
+            &(read_i128(&env, &DataKey::TotalAssets) - amount),
+        );
+        bump_instance(&env);
+        token::TokenClient::new(&env, &read_address(&env, &DataKey::Asset)).transfer(
+            &env.current_contract_address(),
+            &to,
+            &amount,
+        );
+        Paid { to, amount }.publish(&env);
     }
 
     /// Stops deposits and new premiums. Withdrawals keep working.
