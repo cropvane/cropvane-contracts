@@ -362,6 +362,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cropvane-policy"
+version = "0.1.0"
+dependencies = [
+ "cropvane-types",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "cropvane-pool"
 version = "0.1.0"
 dependencies = [
