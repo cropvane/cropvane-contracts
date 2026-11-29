@@ -288,3 +288,233 @@ fn pause_requires_the_admin() {
     assert_auth_failure(result);
     assert!(!s.pool.is_paused());
 }
+
+/// A pool with a linked policy address and `liquidity` deposited by one LP.
+fn with_policy(liquidity: i128) -> (Setup, Address, Address) {
+    let s = setup();
+    let policy = Address::generate(&s.env);
+    s.pool.set_policy_contract(&policy);
+    let lp = funded(&s, liquidity);
+    if liquidity > 0 {
+        s.pool.deposit(&lp, &liquidity);
+    }
+    (s, policy, lp)
+}
+
+#[test]
+fn a_premium_raises_the_value_of_every_share() {
+    let (s, _policy, lp) = with_policy(1_000 * USDC);
+    let farmer = funded(&s, 100 * USDC);
+
+    s.pool.receive_premium(&farmer, &(100 * USDC));
+
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.pool.address),
+        std::vec![PremiumReceived {
+            from: farmer.clone(),
+            amount: 100 * USDC,
+        }
+        .to_xdr(&s.env, &s.pool.address)]
+    );
+    assert_eq!(s.token.balance(&farmer), 0);
+    assert_eq!(s.pool.total_assets(), 1_100 * USDC);
+    // A newcomer pays the higher share price...
+    let late = funded(&s, 1_100 * USDC);
+    assert_eq!(s.pool.deposit(&late, &(1_100 * USDC)), 1_000 * USDC);
+    // ...and the first provider takes the premium out with their shares.
+    assert_eq!(s.pool.withdraw(&lp, &(1_000 * USDC)), 1_100 * USDC);
+}
+
+#[test]
+fn receive_premium_needs_a_linked_policy_contract() {
+    let s = setup();
+    let farmer = funded(&s, USDC);
+    assert_eq!(
+        s.pool.try_receive_premium(&farmer, &USDC),
+        Err(Ok(PoolError::PolicyContractNotSet.into()))
+    );
+}
+
+#[test]
+fn receive_premium_rejects_bad_amounts_and_a_paused_pool() {
+    let (s, _policy, _lp) = with_policy(10 * USDC);
+    let farmer = funded(&s, USDC);
+    assert_eq!(
+        s.pool.try_receive_premium(&farmer, &0),
+        Err(Ok(PoolError::InvalidAmount.into()))
+    );
+    s.pool.pause();
+    assert_eq!(
+        s.pool.try_receive_premium(&farmer, &USDC),
+        Err(Ok(PoolError::Paused.into()))
+    );
+}
+
+#[test]
+fn only_the_policy_contract_can_move_reserves() {
+    let (s, _policy, _lp) = with_policy(10 * USDC);
+    let stranger = Address::generate(&s.env);
+    let result = s
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.pool.address,
+                fn_name: "reserve",
+                args: (USDC,).into_val(&s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_reserve(&USDC);
+    assert_auth_failure(result);
+    assert_eq!(s.pool.reserved(), 0);
+}
+
+#[test]
+fn reserve_locks_free_liquidity() {
+    let (s, _policy, lp) = with_policy(100 * USDC);
+
+    s.pool.reserve(&(60 * USDC));
+
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.pool.address),
+        std::vec![Reserved {
+            amount: 60 * USDC,
+            total_reserved: 60 * USDC,
+        }
+        .to_xdr(&s.env, &s.pool.address)]
+    );
+    assert_eq!(s.pool.free_liquidity(), 40 * USDC);
+    // Reserved liquidity cannot be withdrawn.
+    assert_eq!(
+        s.pool.try_withdraw(&lp, &(50 * USDC)),
+        Err(Ok(PoolError::InsufficientFreeLiquidity.into()))
+    );
+    assert_eq!(s.pool.withdraw(&lp, &(40 * USDC)), 40 * USDC);
+}
+
+#[test]
+fn reserve_rejects_more_than_free_liquidity_and_bad_amounts() {
+    let (s, _policy, _lp) = with_policy(100 * USDC);
+    assert_eq!(
+        s.pool.try_reserve(&(100 * USDC + 1)),
+        Err(Ok(PoolError::InsufficientFreeLiquidity.into()))
+    );
+    assert_eq!(
+        s.pool.try_reserve(&-1),
+        Err(Ok(PoolError::InvalidAmount.into()))
+    );
+}
+
+#[test]
+fn release_returns_liquidity_and_refuses_more_than_reserved() {
+    let (s, _policy, _lp) = with_policy(100 * USDC);
+    s.pool.reserve(&(60 * USDC));
+
+    s.pool.release(&(20 * USDC));
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.pool.address),
+        std::vec![Released {
+            amount: 20 * USDC,
+            total_reserved: 40 * USDC,
+        }
+        .to_xdr(&s.env, &s.pool.address)]
+    );
+    assert_eq!(s.pool.free_liquidity(), 60 * USDC);
+
+    assert_eq!(
+        s.pool.try_release(&(40 * USDC + 1)),
+        Err(Ok(PoolError::ExceedsReserved.into()))
+    );
+    assert_eq!(
+        s.pool.try_release(&0),
+        Err(Ok(PoolError::InvalidAmount.into()))
+    );
+}
+
+#[test]
+fn pay_sends_reserved_funds_and_lowers_assets() {
+    let (s, _policy, _lp) = with_policy(100 * USDC);
+    let farmer = Address::generate(&s.env);
+    s.pool.reserve(&(50 * USDC));
+
+    s.pool.pay(&farmer, &(30 * USDC));
+
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.pool.address),
+        std::vec![Paid {
+            to: farmer.clone(),
+            amount: 30 * USDC,
+        }
+        .to_xdr(&s.env, &s.pool.address)]
+    );
+    assert_eq!(s.token.balance(&farmer), 30 * USDC);
+    assert_eq!(s.pool.total_assets(), 70 * USDC);
+    assert_eq!(s.pool.reserved(), 20 * USDC);
+    assert_eq!(s.token.balance(&s.pool.address), s.pool.total_assets());
+
+    assert_eq!(
+        s.pool.try_pay(&farmer, &(20 * USDC + 1)),
+        Err(Ok(PoolError::ExceedsReserved.into()))
+    );
+    assert_eq!(
+        s.pool.try_pay(&farmer, &0),
+        Err(Ok(PoolError::InvalidAmount.into()))
+    );
+}
+
+#[test]
+fn a_fully_paid_out_pool_refuses_new_deposits() {
+    let (s, _policy, lp) = with_policy(100 * USDC);
+    s.pool.reserve(&(100 * USDC));
+    s.pool.pay(&Address::generate(&s.env), &(100 * USDC));
+    assert_eq!(s.pool.total_assets(), 0);
+    assert_eq!(s.pool.shares_of(&lp), 100 * USDC);
+
+    let newcomer = funded(&s, USDC);
+    assert_eq!(
+        s.pool.try_deposit(&newcomer, &USDC),
+        Err(Ok(PoolError::PoolDepleted.into()))
+    );
+}
+
+#[test]
+fn tracked_assets_match_the_token_balance_through_a_full_cycle() {
+    let (s, _policy, lp) = with_policy(500 * USDC);
+    let farmer = funded(&s, 25 * USDC);
+    s.pool.receive_premium(&farmer, &(25 * USDC));
+    s.pool.reserve(&(200 * USDC));
+    s.pool.pay(&farmer, &(120 * USDC));
+    s.pool.release(&(80 * USDC));
+    let shares = s.pool.shares_of(&lp);
+    s.pool.withdraw(&lp, &shares);
+
+    assert_eq!(s.pool.total_assets(), 0);
+    assert_eq!(s.token.balance(&s.pool.address), 0);
+    // Nothing was created or lost: everything minted ended with the two parties.
+    assert_eq!(
+        s.token.balance(&lp) + s.token.balance(&farmer),
+        500 * USDC + 25 * USDC
+    );
+}
+
+#[test]
+fn receive_premium_requires_the_payer_as_well_as_the_policy() {
+    let (s, policy, _lp) = with_policy(10 * USDC);
+    let farmer = funded(&s, USDC);
+    // Only the policy contract signs; the farmer did not authorize the payment.
+    let result = s
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &policy,
+            invoke: &MockAuthInvoke {
+                contract: &s.pool.address,
+                fn_name: "receive_premium",
+                args: (farmer.clone(), USDC).into_val(&s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_receive_premium(&farmer, &USDC);
+    assert_auth_failure(result);
+    assert_eq!(s.token.balance(&farmer), USDC);
+}
