@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/types",
+  "contracts/index",
 ]
 
 [workspace.package]
@@ -13,6 +14,7 @@ rust-version = "1.100.0"
 
 [workspace.dependencies]
 soroban-sdk = "29.0.1"
+cropvane-types = { path = "crates/types" }
 
 [profile.release]
 opt-level = "z"
