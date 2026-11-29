@@ -1,0 +1,8 @@
+{
+  "_comment": "Byte ceiling per contract wasm, checked by scripts/check-wasm-sizes.py after `stellar contract build`. Each budget is the size measured at M0 (2026-11-29) plus about 20%, rounded up. Raise a budget deliberately, in the pull request that needs the room, and say why in that pull request. M0 sizes: index 2139, policy 1348, pool 1196 bytes.",
+  "budgets": {
+    "cropvane_index": 2600,
+    "cropvane_policy": 1700,
+    "cropvane_pool": 1500
+  }
+}
