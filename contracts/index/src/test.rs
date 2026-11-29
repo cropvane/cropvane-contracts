@@ -4,7 +4,7 @@ use super::*;
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     xdr::ScErrorType,
-    Env, Error, Event as _, IntoVal, Symbol,
+    Bytes, BytesN, Env, Error, Event as _, IntoVal, Symbol,
 };
 
 fn deploy(
@@ -417,4 +417,118 @@ fn submit_reading_requires_the_oracle_itself() {
         }])
         .try_submit_reading(&oracles[0], &region(&env), &1, &100, &NOW);
     assert_auth_failure(result);
+}
+
+/// The index wasm as built at M0, used as an upgrade target.
+const M0_INDEX_WASM: &[u8] = include_bytes!("../../../testdata/m0_index.wasm");
+
+#[test]
+fn transfer_admin_needs_both_admins_and_moves_the_role() {
+    let (env, admin, index) = setup();
+    let new_admin = Address::generate(&env);
+
+    index.transfer_admin(&new_admin);
+
+    let signers: std::vec::Vec<Address> = env.auths().into_iter().map(|auth| auth.0).collect();
+    assert!(signers.contains(&admin) && signers.contains(&new_admin));
+    assert_eq!(index.admin(), new_admin);
+}
+
+#[test]
+fn transfer_admin_requires_the_current_admin() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let index = deploy(&env, &admin, 1, 86_400);
+    let new_admin = Address::generate(&env);
+    let result = index
+        .mock_auths(&[MockAuth {
+            address: &new_admin,
+            invoke: &MockAuthInvoke {
+                contract: &index.address,
+                fn_name: "transfer_admin",
+                args: (new_admin.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_transfer_admin(&new_admin);
+    assert_auth_failure(result);
+    assert_eq!(index.admin(), admin);
+}
+
+#[test]
+fn an_upgrade_runs_only_after_its_delay() {
+    let (env, admin, index) = setup();
+    env.ledger().set_sequence_number(1_000);
+    let hash = env
+        .deployer()
+        .upload_contract_wasm(Bytes::from_slice(&env, M0_INDEX_WASM));
+
+    index.propose_upgrade(&hash);
+    let pending = index.pending_upgrade().unwrap();
+    assert_eq!(pending.wasm_hash, hash);
+    assert_eq!(pending.executable_at_ledger, 1_000 + UPGRADE_DELAY_LEDGERS);
+
+    env.ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS - 1);
+    assert_eq!(
+        index.try_execute_upgrade(),
+        Err(Ok(IndexError::UpgradeDelayNotElapsed.into()))
+    );
+
+    env.ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS);
+    index.execute_upgrade();
+    // The upgraded (M0) code still serves the stored configuration.
+    assert_eq!(index.admin(), admin);
+    assert_eq!(index.quorum(), 2);
+}
+
+#[test]
+fn execute_upgrade_without_a_proposal_fails() {
+    let (_env, _admin, index) = setup();
+    assert_eq!(
+        index.try_execute_upgrade(),
+        Err(Ok(IndexError::UpgradeNotProposed.into()))
+    );
+}
+
+#[test]
+fn cancel_upgrade_clears_the_proposal() {
+    let (env, _admin, index) = setup();
+    let hash = BytesN::from_array(&env, &[7; 32]);
+    index.propose_upgrade(&hash);
+
+    index.cancel_upgrade();
+
+    assert_eq!(
+        env.events().all().filter_by_contract(&index.address),
+        std::vec![UpgradeCancelled { wasm_hash: hash }.to_xdr(&env, &index.address)]
+    );
+    assert_eq!(index.pending_upgrade(), None);
+    assert_eq!(
+        index.try_cancel_upgrade(),
+        Err(Ok(IndexError::UpgradeNotProposed.into()))
+    );
+}
+
+#[test]
+fn propose_upgrade_requires_the_admin() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let index = deploy(&env, &admin, 1, 86_400);
+    let stranger = Address::generate(&env);
+    let hash = BytesN::from_array(&env, &[7; 32]);
+    let result = index
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &index.address,
+                fn_name: "propose_upgrade",
+                args: (hash.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_propose_upgrade(&hash);
+    assert_auth_failure(result);
+    assert_eq!(index.pending_upgrade(), None);
 }
