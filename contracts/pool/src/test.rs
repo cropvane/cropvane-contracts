@@ -2,10 +2,10 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     xdr::ScErrorType,
-    Env, Error, Event as _, IntoVal,
+    Bytes, BytesN, Env, Error, Event as _, IntoVal,
 };
 
 const USDC: i128 = 10_000_000; // one unit with 7 decimals
@@ -517,4 +517,99 @@ fn receive_premium_requires_the_payer_as_well_as_the_policy() {
         .try_receive_premium(&farmer, &USDC);
     assert_auth_failure(result);
     assert_eq!(s.token.balance(&farmer), USDC);
+}
+
+/// The pool wasm as built at M0, used as an upgrade target.
+const M0_WASM: &[u8] = include_bytes!("../../../testdata/m0_pool.wasm");
+
+#[test]
+fn transfer_admin_needs_both_admins_and_moves_the_role() {
+    let s = setup();
+    let new_admin = Address::generate(&s.env);
+
+    s.pool.transfer_admin(&new_admin);
+
+    let signers: std::vec::Vec<Address> = s.env.auths().into_iter().map(|auth| auth.0).collect();
+    assert!(signers.contains(&s.admin) && signers.contains(&new_admin));
+    assert_eq!(s.pool.admin(), new_admin);
+}
+
+#[test]
+fn an_upgrade_runs_only_after_its_delay() {
+    let s = setup();
+    s.env.ledger().set_sequence_number(1_000);
+    let hash = s
+        .env
+        .deployer()
+        .upload_contract_wasm(Bytes::from_slice(&s.env, M0_WASM));
+
+    s.pool.propose_upgrade(&hash);
+    let pending = s.pool.pending_upgrade().unwrap();
+    assert_eq!(pending.wasm_hash, hash);
+    assert_eq!(pending.executable_at_ledger, 1_000 + UPGRADE_DELAY_LEDGERS);
+
+    s.env
+        .ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS - 1);
+    assert_eq!(
+        s.pool.try_execute_upgrade(),
+        Err(Ok(PoolError::UpgradeDelayNotElapsed.into()))
+    );
+
+    s.env
+        .ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS);
+    s.pool.execute_upgrade();
+    // The upgraded (M0) code still serves the stored configuration.
+    assert_eq!(s.pool.admin(), s.admin);
+    assert_eq!(s.pool.asset(), s.token.address);
+}
+
+#[test]
+fn execute_and_cancel_without_a_proposal_fail() {
+    let s = setup();
+    assert_eq!(
+        s.pool.try_execute_upgrade(),
+        Err(Ok(PoolError::UpgradeNotProposed.into()))
+    );
+    assert_eq!(
+        s.pool.try_cancel_upgrade(),
+        Err(Ok(PoolError::UpgradeNotProposed.into()))
+    );
+}
+
+#[test]
+fn cancel_upgrade_clears_the_proposal() {
+    let s = setup();
+    let hash = BytesN::from_array(&s.env, &[7; 32]);
+    s.pool.propose_upgrade(&hash);
+
+    s.pool.cancel_upgrade();
+
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.pool.address),
+        std::vec![UpgradeCancelled { wasm_hash: hash }.to_xdr(&s.env, &s.pool.address)]
+    );
+    assert_eq!(s.pool.pending_upgrade(), None);
+}
+
+#[test]
+fn propose_upgrade_requires_the_admin() {
+    let s = setup();
+    let stranger = Address::generate(&s.env);
+    let hash = BytesN::from_array(&s.env, &[7; 32]);
+    let result = s
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.pool.address,
+                fn_name: "propose_upgrade",
+                args: (hash.clone(),).into_val(&s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_propose_upgrade(&hash);
+    assert_auth_failure(result);
+    assert_eq!(s.pool.pending_upgrade(), None);
 }
