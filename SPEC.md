@@ -128,18 +128,18 @@ Total assets are tracked internally rather than read from the token balance, so 
 | `__constructor(admin, asset: Address)` | none | | | M0 |
 | `asset() -> Address` | view | | | M0 |
 | `set_policy_contract(policy: Address)` | admin | `PolicyContractAlreadySet` | `policy_contract_set {policy}` | M1 |
-| `deposit(provider, amount) -> i128` (shares minted) | provider | `InvalidAmount` (amount ≤ 0, or too small to mint a share), `Paused` | `deposited {provider} amount, shares` | M1 |
+| `deposit(provider, amount) -> i128` (shares minted) | provider | `InvalidAmount` (amount ≤ 0, or too small to mint a share), `Paused`, `PoolDepleted` | `deposited {provider} amount, shares` | M1 |
 | `withdraw(provider, shares) -> i128` (amount paid) | provider | `InvalidAmount`, `InsufficientShares`, `InsufficientFreeLiquidity` | `withdrawn {provider} amount, shares` | M1 |
 | `receive_premium(from, amount)` | policy contract (and `from` through the policy call) | `PolicyContractNotSet`, `InvalidAmount` | `premium_received {from} amount` | M1 |
 | `reserve(amount)` | policy contract | `PolicyContractNotSet`, `InvalidAmount`, `InsufficientFreeLiquidity` | `reserved amount, total_reserved` | M1 |
 | `release(amount)` | policy contract | `PolicyContractNotSet`, `InvalidAmount`, `ExceedsReserved` | `released amount, total_reserved` | M1 |
 | `pay(to, amount)` | policy contract | `PolicyContractNotSet`, `InvalidAmount`, `ExceedsReserved` | `paid {to} amount` | M1 |
-| `pause()` / `unpause()` | admin | | `paused` / `unpaused` | M1 |
+| `pause()` / `unpause()` | admin | | `paused {by}` / `unpaused {by}` (`by` is the admin) | M1 |
 | `total_assets()`, `total_shares()`, `reserved()`, `free_liquidity()`, `shares_of(provider)`, `is_paused()`, `policy_contract()` | view | | | M1 |
 
 Rules:
 
-- `deposit` mints `amount` shares when `TotalShares` is 0, otherwise `amount * TotalShares / TotalAssets`, rounded down.
+- `deposit` mints `amount` shares when `TotalShares` is 0, otherwise `amount * TotalShares / TotalAssets`, rounded down. If payouts have reduced `TotalAssets` to 0 while shares still exist, deposits are refused with `PoolDepleted`: no fair share price exists, and new money would otherwise be shared with holders of worthless shares.
 - `withdraw` pays `shares * TotalAssets / TotalShares`, rounded down, and only up to `free_liquidity() = TotalAssets - Reserved`.
 - A paused pool refuses deposits and new premiums, but withdrawals of free liquidity always work.
 - `pay` lowers both `Reserved` and `TotalAssets` by `amount` and transfers it; `release` lowers only `Reserved`.
@@ -158,6 +158,7 @@ Rules:
 | 7 | `ExceedsReserved` |
 | 8 | `UpgradeNotProposed` |
 | 9 | `UpgradeDelayNotElapsed` |
+| 10 | `PoolDepleted` |
 
 ## `policy` contract: products and policies
 
