@@ -6,12 +6,12 @@
 #![no_std]
 
 use cropvane_types::{
-    bps_of, IndexClient, PoolClient, BPS_DENOMINATOR, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD,
-    PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD,
+    bps_of, IndexClient, PendingUpgrade, PoolClient, BPS_DENOMINATOR, INSTANCE_EXTEND_TO,
+    INSTANCE_THRESHOLD, PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD, UPGRADE_DELAY_LEDGERS,
 };
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
-    Env, Symbol,
+    BytesN, ContractExecutable, Env, Symbol,
 };
 
 #[contracttype]
@@ -23,6 +23,7 @@ enum DataKey {
     NextPolicyId,
     Product(Symbol),
     Policy(u64),
+    PendingUpgrade,
 }
 
 /// Errors of the policy contract. Codes are fixed: append, never renumber.
@@ -116,6 +117,28 @@ pub struct AdminTransferred {
     pub new_admin: Address,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeProposed {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    pub executable_at_ledger: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeExecuted {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeCancelled {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+}
+
 #[contract]
 pub struct PolicyBook;
 
@@ -195,6 +218,68 @@ impl PolicyBook {
         env.storage().instance().set(&DataKey::Admin, &new_admin);
         bump_instance(&env);
         AdminTransferred { new_admin }.publish(&env);
+    }
+
+    /// Proposes installing `wasm_hash` after `UPGRADE_DELAY_LEDGERS`. A new
+    /// proposal replaces a pending one and restarts the delay.
+    pub fn propose_upgrade(env: Env, wasm_hash: BytesN<32>) {
+        admin(&env).require_auth();
+        let executable_at_ledger = env
+            .ledger()
+            .sequence()
+            .saturating_add(UPGRADE_DELAY_LEDGERS);
+        env.storage().instance().set(
+            &DataKey::PendingUpgrade,
+            &PendingUpgrade {
+                wasm_hash: wasm_hash.clone(),
+                executable_at_ledger,
+            },
+        );
+        bump_instance(&env);
+        UpgradeProposed {
+            wasm_hash,
+            executable_at_ledger,
+        }
+        .publish(&env);
+    }
+
+    /// Installs the pending upgrade once its delay has passed.
+    pub fn execute_upgrade(env: Env) {
+        admin(&env).require_auth();
+        let pending: PendingUpgrade = match env.storage().instance().get(&DataKey::PendingUpgrade) {
+            Some(pending) => pending,
+            None => panic_with_error!(&env, PolicyError::UpgradeNotProposed),
+        };
+        if env.ledger().sequence() < pending.executable_at_ledger {
+            panic_with_error!(&env, PolicyError::UpgradeDelayNotElapsed);
+        }
+        env.storage().instance().remove(&DataKey::PendingUpgrade);
+        bump_instance(&env);
+        UpgradeExecuted {
+            wasm_hash: pending.wasm_hash.clone(),
+        }
+        .publish(&env);
+        env.deployer()
+            .update_current_contract(ContractExecutable::Wasm(pending.wasm_hash));
+    }
+
+    /// Withdraws the pending upgrade.
+    pub fn cancel_upgrade(env: Env) {
+        admin(&env).require_auth();
+        let pending: PendingUpgrade = match env.storage().instance().get(&DataKey::PendingUpgrade) {
+            Some(pending) => pending,
+            None => panic_with_error!(&env, PolicyError::UpgradeNotProposed),
+        };
+        env.storage().instance().remove(&DataKey::PendingUpgrade);
+        bump_instance(&env);
+        UpgradeCancelled {
+            wasm_hash: pending.wasm_hash,
+        }
+        .publish(&env);
+    }
+
+    pub fn pending_upgrade(env: Env) -> Option<PendingUpgrade> {
+        env.storage().instance().get(&DataKey::PendingUpgrade)
     }
 
     /// Defines a product. Its season must start in the future, the drought

@@ -7,7 +7,7 @@ use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     xdr::ScErrorType,
-    Env, Error, Event as _, IntoVal, Symbol,
+    Bytes, BytesN, Env, Error, Event as _, IntoVal, Symbol,
 };
 
 /// "Now" in every test: 1 February 2026, 00:00 UTC.
@@ -572,4 +572,87 @@ fn transfer_admin_requires_the_current_admin() {
         .try_transfer_admin(&stranger);
     assert_auth_failure(result);
     assert_eq!(s.book.admin(), s.admin);
+}
+
+/// The policy wasm as built at M0, used as an upgrade target.
+const M0_WASM: &[u8] = include_bytes!("../../../testdata/m0_policy.wasm");
+
+#[test]
+fn an_upgrade_runs_only_after_its_delay() {
+    let s = setup();
+    s.env.ledger().set_sequence_number(1_000);
+    let hash = s
+        .env
+        .deployer()
+        .upload_contract_wasm(Bytes::from_slice(&s.env, M0_WASM));
+
+    s.book.propose_upgrade(&hash);
+    let pending = s.book.pending_upgrade().unwrap();
+    assert_eq!(pending.wasm_hash, hash);
+    assert_eq!(pending.executable_at_ledger, 1_000 + UPGRADE_DELAY_LEDGERS);
+
+    s.env
+        .ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS - 1);
+    assert_eq!(
+        s.book.try_execute_upgrade(),
+        Err(Ok(PolicyError::UpgradeDelayNotElapsed.into()))
+    );
+
+    s.env
+        .ledger()
+        .set_sequence_number(1_000 + UPGRADE_DELAY_LEDGERS);
+    s.book.execute_upgrade();
+    // The upgraded (M0) code still serves the stored configuration.
+    assert_eq!(s.book.admin(), s.admin);
+    assert_ne!(s.book.index(), s.book.pool());
+}
+
+#[test]
+fn execute_and_cancel_without_a_proposal_fail() {
+    let s = setup();
+    assert_eq!(
+        s.book.try_execute_upgrade(),
+        Err(Ok(PolicyError::UpgradeNotProposed.into()))
+    );
+    assert_eq!(
+        s.book.try_cancel_upgrade(),
+        Err(Ok(PolicyError::UpgradeNotProposed.into()))
+    );
+}
+
+#[test]
+fn cancel_upgrade_clears_the_proposal() {
+    let s = setup();
+    let hash = BytesN::from_array(&s.env, &[7; 32]);
+    s.book.propose_upgrade(&hash);
+
+    s.book.cancel_upgrade();
+
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.book.address),
+        std::vec![UpgradeCancelled { wasm_hash: hash }.to_xdr(&s.env, &s.book.address)]
+    );
+    assert_eq!(s.book.pending_upgrade(), None);
+}
+
+#[test]
+fn propose_upgrade_requires_the_admin() {
+    let s = setup();
+    let stranger = Address::generate(&s.env);
+    let hash = BytesN::from_array(&s.env, &[7; 32]);
+    let result = s
+        .book
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.book.address,
+                fn_name: "propose_upgrade",
+                args: (hash.clone(),).into_val(&s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_propose_upgrade(&hash);
+    assert_auth_failure(result);
+    assert_eq!(s.book.pending_upgrade(), None);
 }
