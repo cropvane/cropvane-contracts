@@ -656,3 +656,65 @@ fn propose_upgrade_requires_the_admin() {
     assert_auth_failure(result);
     assert_eq!(s.book.pending_upgrade(), None);
 }
+
+/// One season end to end: two providers fund the pool, three farmers buy
+/// cover, a drought finalizes the index, every policy is settled and the
+/// providers withdraw. No token is created or lost along the way.
+#[test]
+fn a_full_season_conserves_every_token() {
+    let w = world(0);
+    let lps = [Address::generate(&w.env), Address::generate(&w.env)];
+    for (lp, amount) in lps.iter().zip([6_000 * USDC, 4_000 * USDC]) {
+        w.minter.mint(lp, &amount);
+        w.pool.deposit(lp, &amount);
+    }
+    let farmers = [
+        w.farmer(100 * USDC),
+        w.farmer(100 * USDC),
+        w.farmer(100 * USDC),
+    ];
+    let covers = [1_000 * USDC, 2_000 * USDC, 500 * USDC];
+    let ids: std::vec::Vec<u64> = farmers
+        .iter()
+        .zip(covers)
+        .map(|(farmer, cover)| w.book.buy_policy(farmer, &w.product(), &cover))
+        .collect();
+    let minted = 10_000 * USDC + 300 * USDC;
+    let everyone: std::vec::Vec<Address> = lps
+        .iter()
+        .chain(farmers.iter())
+        .cloned()
+        .chain([w.pool.address.clone()])
+        .collect();
+    let total = |w: &World| -> i128 { everyone.iter().map(|a| w.token.balance(a)).sum() };
+    assert_eq!(total(&w), minted);
+    // Premiums 5%: 50 + 100 + 25. Reserves 50%: 500 + 1,000 + 250.
+    assert_eq!(w.pool.total_assets(), 10_175 * USDC);
+    assert_eq!(w.pool.reserved(), 1_750 * USDC);
+
+    w.end_season_with_rainfall(2_000);
+    for id in &ids {
+        w.book.settle(id);
+    }
+
+    assert_eq!(total(&w), minted);
+    assert_eq!(w.pool.reserved(), 0);
+    assert_eq!(w.pool.total_assets(), 8_425 * USDC);
+    assert_eq!(w.token.balance(&w.pool.address), w.pool.total_assets());
+    for ((farmer, cover), premium) in farmers.iter().zip(covers).zip([50, 100, 25]) {
+        assert_eq!(
+            w.token.balance(farmer),
+            100 * USDC - premium * USDC + cover / 2
+        );
+    }
+
+    for lp in &lps {
+        w.pool.withdraw(lp, &w.pool.shares_of(lp));
+    }
+    assert_eq!(total(&w), minted);
+    assert_eq!(w.pool.total_assets(), 0);
+    assert_eq!(w.token.balance(&w.pool.address), 0);
+    // The loss is shared 60/40, as the deposits were.
+    assert_eq!(w.token.balance(&lps[0]), 5_055 * USDC);
+    assert_eq!(w.token.balance(&lps[1]), 3_370 * USDC);
+}
