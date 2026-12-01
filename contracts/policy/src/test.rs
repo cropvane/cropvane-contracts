@@ -522,3 +522,54 @@ fn settle_runs_once_per_policy() {
     );
     assert_eq!(w.token.balance(&farmer), 550 * USDC);
 }
+
+/// A policy book with placeholder index and pool, for admin tests.
+struct Setup {
+    env: Env,
+    admin: Address,
+    book: PolicyBookClient<'static>,
+}
+
+fn setup() -> Setup {
+    let (env, admin, book) = product_book();
+    Setup { env, admin, book }
+}
+
+#[test]
+fn transfer_admin_needs_both_admins_and_moves_the_role() {
+    let s = setup();
+    let new_admin = Address::generate(&s.env);
+
+    s.book.transfer_admin(&new_admin);
+
+    let signers: std::vec::Vec<Address> = s.env.auths().into_iter().map(|auth| auth.0).collect();
+    assert!(signers.contains(&s.admin) && signers.contains(&new_admin));
+    assert_eq!(
+        s.env.events().all().filter_by_contract(&s.book.address),
+        std::vec![AdminTransferred {
+            new_admin: new_admin.clone()
+        }
+        .to_xdr(&s.env, &s.book.address)]
+    );
+    assert_eq!(s.book.admin(), new_admin);
+}
+
+#[test]
+fn transfer_admin_requires_the_current_admin() {
+    let s = setup();
+    let stranger = Address::generate(&s.env);
+    let result = s
+        .book
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &s.book.address,
+                fn_name: "transfer_admin",
+                args: (stranger.clone(),).into_val(&s.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_transfer_admin(&stranger);
+    assert_auth_failure(result);
+    assert_eq!(s.book.admin(), s.admin);
+}

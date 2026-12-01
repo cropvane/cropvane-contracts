@@ -109,6 +109,13 @@ pub struct ProductCreated {
     pub season_end: u64,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminTransferred {
+    #[topic]
+    pub new_admin: Address,
+}
+
 #[contract]
 pub struct PolicyBook;
 
@@ -179,6 +186,15 @@ impl PolicyBook {
 
     pub fn pool(env: Env) -> Address {
         read_address(&env, &DataKey::Pool)
+    }
+
+    /// Hands the admin role to `new_admin`; both must sign.
+    pub fn transfer_admin(env: Env, new_admin: Address) {
+        admin(&env).require_auth();
+        new_admin.require_auth();
+        env.storage().instance().set(&DataKey::Admin, &new_admin);
+        bump_instance(&env);
+        AdminTransferred { new_admin }.publish(&env);
     }
 
     /// Defines a product. Its season must start in the future, the drought
