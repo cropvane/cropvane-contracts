@@ -6,7 +6,7 @@
 #![no_std]
 
 use cropvane_types::{
-    bps_of, PoolClient, BPS_DENOMINATOR, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD,
+    bps_of, IndexClient, PoolClient, BPS_DENOMINATOR, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD,
     PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD,
 };
 use soroban_sdk::{
@@ -85,6 +85,17 @@ pub struct PolicyBought {
     pub product: Symbol,
     pub sum_insured: i128,
     pub premium: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicySettled {
+    #[topic]
+    pub policy_id: u64,
+    #[topic]
+    pub farmer: Address,
+    pub rainfall_mm_x10: u32,
+    pub payout: i128,
 }
 
 #[contractevent]
@@ -274,6 +285,62 @@ impl PolicyBook {
 
     pub fn get_policy(env: Env, id: u64) -> Option<Policy> {
         read_persistent(&env, &DataKey::Policy(id))
+    }
+
+    /// Settles a policy once its season has ended and the index has a final
+    /// rainfall value for it. Anyone can call this. The pool pays the farmer
+    /// the drought or flood payout, if any, and releases the rest of the
+    /// policy's reserve.
+    pub fn settle(env: Env, policy_id: u64) {
+        let key = DataKey::Policy(policy_id);
+        let mut policy: Policy = match read_persistent(&env, &key) {
+            Some(policy) => policy,
+            None => panic_with_error!(&env, PolicyError::PolicyNotFound),
+        };
+        if policy.settled {
+            panic_with_error!(&env, PolicyError::AlreadySettled);
+        }
+        let product: Product = read_persistent(&env, &DataKey::Product(policy.product.clone()))
+            .expect("a policy's product is never removed");
+        if env.ledger().timestamp() < product.season_end {
+            panic_with_error!(&env, PolicyError::SeasonNotEnded);
+        }
+        let index = IndexClient::new(&env, &read_address(&env, &DataKey::Index));
+        let rainfall_mm_x10 = match index.finalized(&product.region, &product.period) {
+            Some(rainfall) => rainfall,
+            None => panic_with_error!(&env, PolicyError::IndexNotFinal),
+        };
+
+        let payout_bps = if rainfall_mm_x10 < product.drought_trigger_mm_x10 {
+            product.drought_payout_bps
+        } else if rainfall_mm_x10 > product.flood_trigger_mm_x10 {
+            product.flood_payout_bps
+        } else {
+            0
+        };
+        // Never above max_payout, which used the larger of the two rates.
+        let payout = bps_of(policy.sum_insured, payout_bps).unwrap_or(0);
+
+        policy.settled = true;
+        policy.payout = payout;
+        write_persistent(&env, &key, &policy);
+        bump_instance(&env);
+
+        let pool = PoolClient::new(&env, &read_address(&env, &DataKey::Pool));
+        if payout > 0 {
+            pool.pay(&policy.farmer, &payout);
+        }
+        let unused = policy.max_payout - payout;
+        if unused > 0 {
+            pool.release(&unused);
+        }
+        PolicySettled {
+            policy_id,
+            farmer: policy.farmer,
+            rainfall_mm_x10,
+            payout,
+        }
+        .publish(&env);
     }
 }
 
