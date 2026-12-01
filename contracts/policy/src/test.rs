@@ -205,9 +205,11 @@ const USDC: i128 = 10_000_000;
 struct World {
     env: Env,
     book: PolicyBookClient<'static>,
+    index: RainfallIndexClient<'static>,
     pool: LiquidityPoolClient<'static>,
     token: TokenClient<'static>,
     minter: StellarAssetClient<'static>,
+    oracles: [Address; 2],
 }
 
 fn world(liquidity: i128) -> World {
@@ -242,8 +244,10 @@ fn world(liquidity: i128) -> World {
         token: TokenClient::new(&env, &usdc.address()),
         env,
         book,
+        index,
         pool,
         minter,
+        oracles,
     }
 }
 
@@ -256,6 +260,22 @@ impl World {
 
     fn product(&self) -> Symbol {
         machakos(&self.env).id
+    }
+
+    /// Moves to the end of the season and has both oracles report
+    /// `rainfall_mm_x10`, which finalizes the index at that value.
+    fn end_season_with_rainfall(&self, rainfall_mm_x10: u32) {
+        let product = machakos(&self.env);
+        self.env.ledger().set_timestamp(product.season_end);
+        for oracle in &self.oracles {
+            self.index.submit_reading(
+                oracle,
+                &product.region,
+                &product.period,
+                &rainfall_mm_x10,
+                &product.season_end,
+            );
+        }
     }
 }
 
@@ -373,4 +393,132 @@ fn buy_policy_requires_the_farmer() {
         .try_buy_policy(&farmer, &w.product(), &(10 * USDC));
     assert_auth_failure(result);
     assert_eq!(w.token.balance(&farmer), 100 * USDC);
+}
+
+/// A farmer with 100 USDC who bought 1,000 USDC of cover (premium 50,
+/// maximum payout 500) in a pool that started with 10,000 USDC.
+fn insured_world() -> (World, Address, u64) {
+    let w = world(10_000 * USDC);
+    let farmer = w.farmer(100 * USDC);
+    let id = w.book.buy_policy(&farmer, &w.product(), &(1_000 * USDC));
+    (w, farmer, id)
+}
+
+#[test]
+fn settle_pays_the_drought_rate_below_the_drought_trigger() {
+    let (w, farmer, id) = insured_world();
+    w.end_season_with_rainfall(2_999);
+
+    w.book.settle(&id);
+
+    assert_eq!(
+        w.env.events().all().filter_by_contract(&w.book.address),
+        std::vec![PolicySettled {
+            policy_id: id,
+            farmer: farmer.clone(),
+            rainfall_mm_x10: 2_999,
+            payout: 500 * USDC,
+        }
+        .to_xdr(&w.env, &w.book.address)]
+    );
+    let policy = w.book.get_policy(&id).unwrap();
+    assert!(policy.settled);
+    assert_eq!(policy.payout, 500 * USDC);
+    assert_eq!(w.token.balance(&farmer), 550 * USDC);
+    assert_eq!(w.pool.total_assets(), 9_550 * USDC);
+    assert_eq!(w.pool.reserved(), 0);
+}
+
+#[test]
+fn settle_pays_the_flood_rate_above_the_flood_trigger_and_releases_the_rest() {
+    let (w, farmer, id) = insured_world();
+    w.end_season_with_rainfall(9_001);
+
+    w.book.settle(&id);
+
+    assert_eq!(w.book.get_policy(&id).unwrap().payout, 300 * USDC);
+    assert_eq!(w.token.balance(&farmer), 350 * USDC);
+    assert_eq!(w.pool.total_assets(), 9_750 * USDC);
+    assert_eq!(w.pool.reserved(), 0);
+}
+
+#[test]
+fn settle_pays_nothing_between_the_triggers_inclusive() {
+    for rainfall in [3_000, 6_000, 9_000] {
+        let (w, farmer, id) = insured_world();
+        w.end_season_with_rainfall(rainfall);
+
+        w.book.settle(&id);
+
+        let policy = w.book.get_policy(&id).unwrap();
+        assert!(policy.settled, "{rainfall}");
+        assert_eq!(policy.payout, 0, "{rainfall}");
+        assert_eq!(w.token.balance(&farmer), 50 * USDC, "{rainfall}");
+        assert_eq!(w.pool.total_assets(), 10_050 * USDC, "{rainfall}");
+        assert_eq!(w.pool.reserved(), 0, "{rainfall}");
+    }
+}
+
+#[test]
+fn settle_needs_no_signature() {
+    let (w, farmer, id) = insured_world();
+    w.end_season_with_rainfall(1_000);
+    w.env.set_auths(&[]);
+
+    w.book.settle(&id);
+
+    assert_eq!(w.env.auths(), std::vec![]);
+    assert_eq!(w.token.balance(&farmer), 550 * USDC);
+}
+
+#[test]
+fn settle_rejects_an_unknown_policy() {
+    let (w, _farmer, _id) = insured_world();
+    w.end_season_with_rainfall(1_000);
+    assert_eq!(
+        w.book.try_settle(&99),
+        Err(Ok(PolicyError::PolicyNotFound.into()))
+    );
+}
+
+#[test]
+fn settle_waits_for_the_season_to_end() {
+    let (w, _farmer, id) = insured_world();
+    w.end_season_with_rainfall(1_000);
+    w.env.ledger().set_timestamp(NOW + 122 * DAY - 1);
+    assert_eq!(
+        w.book.try_settle(&id),
+        Err(Ok(PolicyError::SeasonNotEnded.into()))
+    );
+}
+
+#[test]
+fn settle_waits_for_the_index_to_be_final() {
+    let (w, _farmer, id) = insured_world();
+    let product = machakos(&w.env);
+    w.env.ledger().set_timestamp(product.season_end);
+    // One reading is below the quorum of two.
+    w.index.submit_reading(
+        &w.oracles[0],
+        &product.region,
+        &product.period,
+        &1_000,
+        &product.season_end,
+    );
+    assert_eq!(
+        w.book.try_settle(&id),
+        Err(Ok(PolicyError::IndexNotFinal.into()))
+    );
+}
+
+#[test]
+fn settle_runs_once_per_policy() {
+    let (w, farmer, id) = insured_world();
+    w.end_season_with_rainfall(1_000);
+    w.book.settle(&id);
+    assert_eq!(
+        w.book.try_settle(&id),
+        Err(Ok(PolicyError::AlreadySettled.into()))
+    );
+    assert_eq!(w.token.balance(&farmer), 550 * USDC);
 }
