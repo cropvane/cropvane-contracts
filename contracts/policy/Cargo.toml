@@ -18,3 +18,5 @@ cropvane-types = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+cropvane-index = { path = "../index" }
+cropvane-pool = { path = "../pool" }
