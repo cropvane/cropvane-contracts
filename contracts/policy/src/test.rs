@@ -1,8 +1,11 @@
 extern crate std;
 
 use super::*;
+use cropvane_index::{RainfallIndex, RainfallIndexClient};
+use cropvane_pool::{LiquidityPool, LiquidityPoolClient};
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
+    token::{StellarAssetClient, TokenClient},
     xdr::ScErrorType,
     Env, Error, Event as _, IntoVal, Symbol,
 };
@@ -193,4 +196,181 @@ fn create_product_requires_the_admin() {
         }])
         .try_create_product(&product);
     assert_auth_failure(result);
+}
+
+const USDC: i128 = 10_000_000;
+
+/// The three real contracts wired together, the Machakos product listed and
+/// `liquidity` USDC in the pool.
+struct World {
+    env: Env,
+    book: PolicyBookClient<'static>,
+    pool: LiquidityPoolClient<'static>,
+    token: TokenClient<'static>,
+    minter: StellarAssetClient<'static>,
+}
+
+fn world(liquidity: i128) -> World {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(NOW);
+    let admin = Address::generate(&env);
+    let usdc = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let index_id = env.register(RainfallIndex, (admin.clone(), 2u32, 7 * DAY));
+    let pool_id = env.register(LiquidityPool, (admin.clone(), usdc.address()));
+    let book_id = env.register(
+        PolicyBook,
+        (admin.clone(), index_id.clone(), pool_id.clone()),
+    );
+
+    let index = RainfallIndexClient::new(&env, &index_id);
+    let pool = LiquidityPoolClient::new(&env, &pool_id);
+    let book = PolicyBookClient::new(&env, &book_id);
+    let minter = StellarAssetClient::new(&env, &usdc.address());
+    pool.set_policy_contract(&book_id);
+    let oracles = [Address::generate(&env), Address::generate(&env)];
+    for oracle in &oracles {
+        index.add_oracle(oracle);
+    }
+    book.create_product(&machakos(&env));
+    if liquidity > 0 {
+        let lp = Address::generate(&env);
+        minter.mint(&lp, &liquidity);
+        pool.deposit(&lp, &liquidity);
+    }
+    World {
+        token: TokenClient::new(&env, &usdc.address()),
+        env,
+        book,
+        pool,
+        minter,
+    }
+}
+
+impl World {
+    fn farmer(&self, balance: i128) -> Address {
+        let farmer = Address::generate(&self.env);
+        self.minter.mint(&farmer, &balance);
+        farmer
+    }
+
+    fn product(&self) -> Symbol {
+        machakos(&self.env).id
+    }
+}
+
+#[test]
+fn buy_policy_charges_the_premium_and_reserves_the_maximum_payout() {
+    let w = world(10_000 * USDC);
+    let farmer = w.farmer(100 * USDC);
+
+    // 1,000 USDC cover: 5% premium = 50; max payout = 50% (drought) = 500.
+    let id = w.book.buy_policy(&farmer, &w.product(), &(1_000 * USDC));
+
+    let events = w.env.events().all().filter_by_contract(&w.book.address);
+    assert_eq!(
+        events,
+        std::vec![PolicyBought {
+            policy_id: id,
+            farmer: farmer.clone(),
+            product: w.product(),
+            sum_insured: 1_000 * USDC,
+            premium: 50 * USDC,
+        }
+        .to_xdr(&w.env, &w.book.address)]
+    );
+    assert_eq!(id, 1);
+    assert_eq!(
+        w.book.get_policy(&id),
+        Some(Policy {
+            id,
+            farmer: farmer.clone(),
+            product: w.product(),
+            sum_insured: 1_000 * USDC,
+            premium: 50 * USDC,
+            max_payout: 500 * USDC,
+            bought_at: NOW,
+            settled: false,
+            payout: 0,
+        })
+    );
+    assert_eq!(w.token.balance(&farmer), 50 * USDC);
+    assert_eq!(w.pool.total_assets(), 10_050 * USDC);
+    assert_eq!(w.pool.reserved(), 500 * USDC);
+    assert_eq!(w.book.buy_policy(&farmer, &w.product(), &USDC), 2);
+}
+
+#[test]
+fn buy_policy_rejects_an_unknown_product() {
+    let w = world(1_000 * USDC);
+    let farmer = w.farmer(USDC);
+    assert_eq!(
+        w.book
+            .try_buy_policy(&farmer, &Symbol::new(&w.env, "NONE"), &USDC),
+        Err(Ok(PolicyError::ProductNotFound.into()))
+    );
+}
+
+#[test]
+fn buy_policy_closes_when_the_season_starts() {
+    let w = world(1_000 * USDC);
+    let farmer = w.farmer(100 * USDC);
+    w.env.ledger().set_timestamp(NOW + 30 * DAY - 1);
+    w.book.buy_policy(&farmer, &w.product(), &(10 * USDC));
+
+    w.env.ledger().set_timestamp(NOW + 30 * DAY);
+    assert_eq!(
+        w.book.try_buy_policy(&farmer, &w.product(), &(10 * USDC)),
+        Err(Ok(PolicyError::SaleClosed.into()))
+    );
+}
+
+#[test]
+fn buy_policy_rejects_amounts_too_small_to_price() {
+    let w = world(1_000 * USDC);
+    let farmer = w.farmer(USDC);
+    for sum in [0, -5] {
+        assert_eq!(
+            w.book.try_buy_policy(&farmer, &w.product(), &sum),
+            Err(Ok(PolicyError::InvalidAmount.into()))
+        );
+    }
+    // 19 units at 5% rounds the premium down to 0.
+    assert_eq!(
+        w.book.try_buy_policy(&farmer, &w.product(), &19),
+        Err(Ok(PolicyError::InvalidAmount.into()))
+    );
+}
+
+#[test]
+fn buy_policy_needs_free_liquidity_for_the_maximum_payout() {
+    let w = world(499 * USDC);
+    let farmer = w.farmer(100 * USDC);
+    assert_eq!(
+        w.book
+            .try_buy_policy(&farmer, &w.product(), &(1_000 * USDC)),
+        Err(Ok(PolicyError::InsufficientFreeLiquidity.into()))
+    );
+    assert_eq!(w.token.balance(&farmer), 100 * USDC);
+}
+
+#[test]
+fn buy_policy_requires_the_farmer() {
+    let w = world(1_000 * USDC);
+    let farmer = w.farmer(100 * USDC);
+    let stranger = Address::generate(&w.env);
+    let result = w
+        .book
+        .mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &w.book.address,
+                fn_name: "buy_policy",
+                args: (farmer.clone(), w.product(), 10 * USDC).into_val(&w.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_buy_policy(&farmer, &w.product(), &(10 * USDC));
+    assert_auth_failure(result);
+    assert_eq!(w.token.balance(&farmer), 100 * USDC);
 }
