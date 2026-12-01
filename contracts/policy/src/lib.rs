@@ -6,8 +6,8 @@
 #![no_std]
 
 use cropvane_types::{
-    BPS_DENOMINATOR, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD, PERSISTENT_EXTEND_TO,
-    PERSISTENT_THRESHOLD,
+    bps_of, PoolClient, BPS_DENOMINATOR, INSTANCE_EXTEND_TO, INSTANCE_THRESHOLD,
+    PERSISTENT_EXTEND_TO, PERSISTENT_THRESHOLD,
 };
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
@@ -20,7 +20,9 @@ enum DataKey {
     Admin,
     Index,
     Pool,
+    NextPolicyId,
     Product(Symbol),
+    Policy(u64),
 }
 
 /// Errors of the policy contract. Codes are fixed: append, never renumber.
@@ -56,6 +58,33 @@ pub struct Product {
     pub flood_trigger_mm_x10: u32,
     pub flood_payout_bps: u32,
     pub premium_bps: u32,
+}
+
+/// One farmer's cover under a product.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Policy {
+    pub id: u64,
+    pub farmer: Address,
+    pub product: Symbol,
+    pub sum_insured: i128,
+    pub premium: i128,
+    pub max_payout: i128,
+    pub bought_at: u64,
+    pub settled: bool,
+    pub payout: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyBought {
+    #[topic]
+    pub policy_id: u64,
+    #[topic]
+    pub farmer: Address,
+    pub product: Symbol,
+    pub sum_insured: i128,
+    pub premium: i128,
 }
 
 #[contractevent]
@@ -173,6 +202,78 @@ impl PolicyBook {
 
     pub fn get_product(env: Env, id: Symbol) -> Option<Product> {
         read_persistent(&env, &DataKey::Product(id))
+    }
+
+    /// Sells `farmer` a cover of `sum_insured` under `product` before its
+    /// season starts. The premium moves from the farmer to the pool, and the
+    /// pool reserves the largest payout the policy can make.
+    pub fn buy_policy(env: Env, farmer: Address, product: Symbol, sum_insured: i128) -> u64 {
+        farmer.require_auth();
+        let product: Product = match read_persistent(&env, &DataKey::Product(product)) {
+            Some(product) => product,
+            None => panic_with_error!(&env, PolicyError::ProductNotFound),
+        };
+        let now = env.ledger().timestamp();
+        if now >= product.season_start {
+            panic_with_error!(&env, PolicyError::SaleClosed);
+        }
+        if sum_insured <= 0 {
+            panic_with_error!(&env, PolicyError::InvalidAmount);
+        }
+        let max_bps = product.drought_payout_bps.max(product.flood_payout_bps);
+        let (premium, max_payout) = match (
+            bps_of(sum_insured, product.premium_bps),
+            bps_of(sum_insured, max_bps),
+        ) {
+            (Some(premium), Some(max_payout)) if premium > 0 && max_payout > 0 => {
+                (premium, max_payout)
+            }
+            _ => panic_with_error!(&env, PolicyError::InvalidAmount),
+        };
+        let pool = PoolClient::new(&env, &read_address(&env, &DataKey::Pool));
+        if pool.free_liquidity() < max_payout {
+            panic_with_error!(&env, PolicyError::InsufficientFreeLiquidity);
+        }
+        pool.receive_premium(&farmer, &premium);
+        pool.reserve(&max_payout);
+
+        let id: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::NextPolicyId)
+            .unwrap_or(1);
+        write_persistent(
+            &env,
+            &DataKey::Policy(id),
+            &Policy {
+                id,
+                farmer: farmer.clone(),
+                product: product.id.clone(),
+                sum_insured,
+                premium,
+                max_payout,
+                bought_at: now,
+                settled: false,
+                payout: 0,
+            },
+        );
+        env.storage()
+            .instance()
+            .set(&DataKey::NextPolicyId, &(id + 1));
+        bump_instance(&env);
+        PolicyBought {
+            policy_id: id,
+            farmer,
+            product: product.id,
+            sum_insured,
+            premium,
+        }
+        .publish(&env);
+        id
+    }
+
+    pub fn get_policy(env: Env, id: u64) -> Option<Policy> {
+        read_persistent(&env, &DataKey::Policy(id))
     }
 }
 
