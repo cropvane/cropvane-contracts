@@ -31,9 +31,30 @@ The full interface (every function, storage key, error code and event) is in [`S
 | Milestone | State |
 | --- | --- |
 | M0 bootstrap: workspace, constructors, CI | done |
-| M1 contracts on testnet: full logic, tests, deploy script, scripted season | next |
+| M1 contracts on testnet: full logic, tests, deploy script, scripted season | done |
 
-What works now: each contract deploys with its constructor and returns its configuration; the index rejects an invalid quorum or maximum reading age. The rest of `SPEC.md` is implemented in M1. See [`HANDOFF.md`](HANDOFF.md) for the current state and next step.
+What works now: everything in `SPEC.md`. Oracles report rainfall and the index finalizes the median once a quorum agrees. Providers fund the pool, farmers buy cover before the season starts, and anyone settles a policy after the season ends, which pays the drought or flood rate straight to the farmer. Admin transfer and time-locked upgrades work on all three contracts. See [`HANDOFF.md`](HANDOFF.md) for the current state and next step.
+
+## On testnet
+
+The contracts are deployed on Stellar testnet; their ids are in [`deployments/testnet.json`](deployments/testnet.json).
+
+| Contract | Id |
+| --- | --- |
+| `index` | [`CCTUCYF6…FORRQ`](https://stellar.expert/explorer/testnet/contract/CCTUCYF6ABAMA7JDDLT44F6I27O6PQCKUXSQNDOZ4INUDK7TLZHFORRQ) |
+| `pool` | [`CBNITB33…GX76N`](https://stellar.expert/explorer/testnet/contract/CBNITB33NZ3M7YLP5GB44IYEB76YZLCQDV33CEVXUT7AELAMNEVGX76N) |
+| `policy` | [`CBC4IS7E…OQI7E`](https://stellar.expert/explorer/testnet/contract/CBC4IS7EFMFIBRDNYMV4BFKQMP4P4NPXYQYL3PVQMALIF7VNCMXOQI7E) |
+
+The pool asset is a test `USDC` issued by the admin, not Circle's USDC (see `docs/DECISIONS.md`).
+
+A scripted season ran on 2026-12-01: a provider deposited 1,000 USDC, a farmer bought 100 USDC of cover for a 5 USDC premium, both oracles reported 200 mm (below the 300 mm drought trigger), and the [settlement](https://stellar.expert/explorer/testnet/tx/e510cf0e07d106dad7509af6594ab9e1df816e81e8fcf8f1c27bd04e42dd7f01) paid the farmer 50 USDC.
+
+To deploy your own set and run a season (needs the Stellar CLI and network access; identities are generated and funded by Friendbot and stay in the CLI's key store):
+
+```bash
+scripts/deploy-testnet.sh   # builds, deploys, writes deployments/testnet.json
+scripts/season-testnet.sh   # deposit, buy, oracle readings, settle; checks the payout
+```
 
 ## Quick start
 
