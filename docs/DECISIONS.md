@@ -2,6 +2,23 @@
 
 Architecture and product decisions for this repo, newest first. Add an entry whenever a choice is made that the PRD, SPEC or standards do not already settle. Never edit an old entry; if a decision changes, add a new entry that supersedes it.
 
+## 2026-12-01: Testnet USDC is a test asset issued by the deployer
+
+- Status: accepted; revisit before mainnet, where the pool must use Circle's USDC
+- Context: `HANDOFF.md` left open which Stellar Asset Contract the deploy script gives the pool.
+- Options: Circle's testnet USDC (needs Circle's faucet, which a script cannot call, and caps how much can be minted); a `USDC` asset issued by the admin identity and wrapped in its Stellar Asset Contract.
+- Decision: the deploy script wraps `USDC:<admin address>`; the season script adds trustlines and mints from the admin.
+- Reason: a fresh clone can deploy and run a whole season unattended, as many times as needed, with nothing but Friendbot.
+- Consequences: testnet balances are not real USDC and say so in the asset issuer. The pool takes any Stellar Asset Contract address in its constructor, so mainnet needs no code change.
+
+## 2026-12-01: The scripted season runs on short timestamps
+
+- Status: accepted
+- Context: M1 needs an end-to-end season on testnet: deposit, buy, two oracle readings, settle, payout received. A real season lasts months.
+- Decision: `scripts/season-testnet.sh` lists a product whose season starts one minute after it is created and lasts one minute (both configurable), with a unique product id and period per run.
+- Reason: the contracts compare ledger timestamps only, so a two-minute season exercises exactly the same code as a three-month one.
+- Consequences: each run leaves one finished demo product and policy on testnet, which is harmless.
+
 ## 2026-11-29: Ignore RUSTSEC-2026-0387 (crypto-bigint 0.5) until soroban-sdk moves past it
 
 - Status: accepted; remove when soroban-sdk no longer depends on crypto-bigint 0.5
