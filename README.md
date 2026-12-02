@@ -1,30 +1,78 @@
 # cropvane-contracts
 
-Part of **CropVane**. Soroban smart contracts (Rust).
+Soroban smart contracts for **CropVane**: parametric crop insurance on Stellar.
 
 Smallholder farmers buy a season's cover against drought or excess rain in USDC. The policy pays out automatically when an agreed rainfall index for their area crosses a trigger, with no claim to file and no assessor visit. Liquidity providers fund the pool and earn the premiums.
 
+> Status: in development on testnet. Not audited. Do not use with real funds.
+
+## Contracts
+
+```mermaid
+flowchart LR
+  Farmer[Farmer wallet] -->|buy_policy| Policy[policy]
+  LP[Liquidity provider] -->|deposit / withdraw| Pool[pool]
+  Oracles[Oracle adapters] -->|submit_reading| Index[index]
+  Policy -->|receive_premium / reserve / pay / release| Pool
+  Policy -->|finalized| Index
+```
+
+| Contract | Crate | What it does |
+| --- | --- | --- |
+| `index` | `contracts/index` | Collects rainfall readings from registered oracles and finalizes one value per region and season once a quorum agrees |
+| `pool` | `contracts/pool` | Holds the liquidity that backs policies; providers own shares, premiums raise their value, payouts lower it |
+| `policy` | `contracts/policy` | Defines products, sells policies before the season and settles them from the index after it |
+| shared types | `crates/types` | TTL constants, upgrade delay, basis-point math |
+
+The full interface (every function, storage key, error code and event) is in [`SPEC.md`](SPEC.md).
+
 ## Status
 
-Milestone M0 (bootstrap) not started. See [`HANDOFF.md`](HANDOFF.md) for the current state and the next step.
+| Milestone | State |
+| --- | --- |
+| M0 bootstrap: workspace, constructors, CI | done |
+| M1 contracts on testnet: full logic, tests, deploy script, scripted season | next |
+
+What works now: each contract deploys with its constructor and returns its configuration; the index rejects an invalid quorum or maximum reading age. The rest of `SPEC.md` is implemented in M1. See [`HANDOFF.md`](HANDOFF.md) for the current state and next step.
+
+## Quick start
+
+Requirements: [Rust via rustup](https://rustup.rs) and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 28.1.0. `rust-toolchain.toml` makes rustup install Rust 1.100.0 with the `wasm32v1-none` target on first use.
+
+```bash
+git clone https://github.com/cropvane/cropvane-contracts.git
+cd cropvane-contracts
+cargo test                          # unit tests for every crate
+cargo clippy --all-targets -- -D warnings
+stellar contract build --locked     # wasm in target/wasm32v1-none/release/
+python3 scripts/check-wasm-sizes.py # compare with size-budgets.json
+```
+
+On Windows without the Visual Studio C++ build tools, use the GNU toolchain for the same Rust version:
+
+```powershell
+rustup toolchain install 1.100.0-x86_64-pc-windows-gnu --target wasm32v1-none --component rustfmt --component clippy
+$env:RUSTUP_TOOLCHAIN = "1.100.0-x86_64-pc-windows-gnu"
+```
 
 ## Documents
 
 | Document | What it holds |
 | --- | --- |
+| [`SPEC.md`](SPEC.md) | The contracts' public interface: the source of truth |
 | [`docs/PRD.md`](docs/PRD.md) | What the product must do and for whom |
-| [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) | The full project plan: every repo, milestones, starter issues |
-| [`SPEC.md`](SPEC.md) | This repo's specification |
+| [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) | Every CropVane repo, milestones and starter issues |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How this repo fits into CropVane |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Dated decisions |
 | [`docs/standards/`](docs/standards/) | Engineering standards shared by every CropVane repo |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to pick an issue and open a pull request |
 | [`AGENTS.md`](AGENTS.md) | Rules for anyone, human or agent, changing this repo |
 
 ## Other CropVane repos
 
-- [`cropvane-oracle-adapter`](../cropvane-oracle-adapter) (TypeScript service (Fastify, PostgreSQL))
-- [`cropvane-web`](../cropvane-web) (Web front end (Next.js, TypeScript))
+- [`cropvane-oracle-adapter`](https://github.com/cropvane/cropvane-oracle-adapter): rainfall data, oracle submissions and settlement keeper (TypeScript)
+- [`cropvane-web`](https://github.com/cropvane/cropvane-web): farmer, liquidity-provider and admin app (Next.js)
 
-## Quick start
+## License
 
-Added at milestone M0. It will take a new contributor from `git clone` to a running local setup.
+[Apache-2.0](LICENSE)
