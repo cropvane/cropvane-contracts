@@ -2,13 +2,13 @@
 
 The state of this repo for whoever works on it next, human or agent. Rewrite this file at the end of every working session; do not append a diary. Keep it under one screen.
 
-Last updated: 2026-12-01 (M1 session)
+Last updated: 2026-12-02 (M1 session)
 
 ## Status
 
-Current milestone: M1 contracts on testnet, done on branch `m1-contracts` (branched from `m0-bootstrap`). Not pushed yet.
+Current milestone: M1 contracts on testnet, done on branch `m1-contracts`, open as the M1 pull request into `main`.
 Locally: fmt, clippy, 91 tests, `stellar contract build` and the size budgets all pass. Deployed to testnet (`deployments/testnet.json`), and `scripts/season-testnet.sh` ran a full season there with the correct payout.
-The M0 pull request (`m0-bootstrap` into `main`) is still open; merge it first (merge commit, not squash), then open M1 into `main`.
+M0 was merged into `main` on 2026-12-02. Merge M1 with a merge commit too, not squash.
 
 ## Done in the last session
 
@@ -19,11 +19,11 @@ The M0 pull request (`m0-bootstrap` into `main`) is still open; merge it first (
 
 ## In progress
 
-- Nothing. `m1-contracts` is ready to push and open as the M1 pull request once M0 is merged.
+- The M1 pull request, waiting for CI and review.
 
 ## Next step
 
-Push `m1-contracts`, open the M1 pull request, and confirm that CI (Linux) is green. Then write the starter issues from `docs/PROJECT_PLAN.md` using the Drips issue template (M4 asks for 20 or more).
+Get CI (Linux) green on the M1 pull request and merge it. Then write the starter issues from `docs/PROJECT_PLAN.md` using the Drips issue template (M4 asks for 20 or more).
 
 ## Open questions
 
