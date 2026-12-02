@@ -2,6 +2,15 @@
 
 Architecture and product decisions for this repo, newest first. Add an entry whenever a choice is made that the PRD, SPEC or standards do not already settle. Never edit an old entry; if a decision changes, add a new entry that supersedes it.
 
+## 2026-12-02: Ignore RUSTSEC-2026-0620 (curve25519-dalek 4.1) until soroban-sdk moves past it
+
+- Status: accepted by the maintainer on 2026-12-02; remove when soroban-sdk no longer depends on curve25519-dalek 4
+- Context: An advisory published on 2026-11-29 turned `cargo audit` red on `main` and on the M1 pull request: wrong scalar multiplication results in the AVX-512 backend of curve25519-dalek 4.1.3. The crate comes in through soroban-sdk -> soroban-env-host -> ed25519-dalek 2.2.
+- Options: upgrade to the patched 5.1 (not possible: ed25519-dalek 2.2 requires curve25519-dalek ^4); leave the audit red (a permanently red check hides the next real advisory); ignore this one advisory with the reason recorded.
+- Decision: ignore exactly this advisory ID in `.cargo/audit.toml`, as with RUSTSEC-2026-0387.
+- Reason: `cargo tree --target wasm32v1-none -e normal -i curve25519-dalek@4.1.3` prints nothing, so no deployed contract links it. It runs only in the test host, and the affected backend only on AVX-512 machines running tests.
+- Consequences: every other advisory still fails CI. Re-check at every soroban-sdk upgrade, and remove the ignore once the SDK uses curve25519-dalek 5.
+
 ## 2026-12-01: Testnet USDC is a test asset issued by the deployer
 
 - Status: accepted; revisit before mainnet, where the pool must use Circle's USDC
