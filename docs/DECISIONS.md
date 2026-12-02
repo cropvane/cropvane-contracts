@@ -2,6 +2,58 @@
 
 Architecture and product decisions for this repo, newest first. Add an entry whenever a choice is made that the PRD, SPEC or standards do not already settle. Never edit an old entry; if a decision changes, add a new entry that supersedes it.
 
+## 2026-11-29: Ignore RUSTSEC-2026-0387 (crypto-bigint 0.5) until soroban-sdk moves past it
+
+- Status: accepted; remove when soroban-sdk no longer depends on crypto-bigint 0.5
+- Context: The first CI run's `cargo audit` failed on RUSTSEC-2026-0387, a timing variability issue in crypto-bigint 0.5.5, reached through soroban-sdk -> soroban-env-host -> elliptic-curve 0.13.
+- Options: downgrade or patch the SDK (not possible: elliptic-curve 0.13 pins crypto-bigint ^0.5); drop the audit (weakens CI); ignore this one advisory with the reason recorded.
+- Decision: ignore exactly this advisory ID in `.cargo/audit.toml`.
+- Reason: the deployed contracts link soroban-env-guest, not the host; `cargo tree --target wasm32v1-none -e normal -i crypto-bigint@0.5.5` prints nothing. The crate runs only in tests and tooling. plimsoll-contracts ignores the same advisory for the same reason.
+- Consequences: every other advisory still fails CI. Re-check at every soroban-sdk upgrade.
+
+## 2026-11-29: soroban-sdk 29.0.1 with Rust 1.100.0 and Stellar CLI 28.1.0
+
+- Status: accepted
+- Context: The standards cite plimsoll-contracts' pins as a reference (soroban-sdk 28); that repo has since moved to 29.0.1.
+- Options: soroban-sdk 28.0.0; soroban-sdk 29.0.1.
+- Decision: soroban-sdk 29.0.1, Rust 1.100.0, Stellar CLI 28.1.0 (checksum-verified in CI).
+- Reason: the newest combination already proven together in an active Stellar Wave repo's CI.
+- Consequences: a future SDK bump changes `SPEC.md`'s versions table, the workspace dependency and possibly the size budgets in one pull request.
+
+## 2026-11-29: The pool tracks its assets internally
+
+- Status: accepted
+- Context: Share price must not be movable by sending tokens straight to the pool (the first-depositor share-inflation attack).
+- Options: read the token balance; keep `TotalAssets` in storage and change it only in deposit, withdraw, premium and pay.
+- Decision: `TotalAssets` in instance storage.
+- Reason: tokens sent directly to the contract do not change any share's value, so the attack has nothing to inflate.
+- Consequences: tokens sent directly are stuck unless a later, separately specified recovery function is added.
+
+## 2026-11-29: The policy contract never moves tokens itself
+
+- Status: accepted
+- Context: Premiums must reach the pool and payouts must leave it.
+- Options: the policy contract transfers tokens; the pool moves all tokens and the policy contract only instructs it.
+- Decision: all transfers happen inside the pool (`receive_premium`, `pay`), authorized by the stored policy address.
+- Reason: one contract holds and accounts for funds, so balance conservation can be tested in one place.
+- Consequences: the farmer's authorization for `buy_policy` must cover the nested `pool.receive_premium` token transfer.
+
+## 2026-11-29: Upgrade delay of two days and at most ten oracles
+
+- Status: accepted
+- Context: The standards require time-locked upgrades and bounded storage without fixing the numbers.
+- Decision: `UPGRADE_DELAY_LEDGERS = 34,560` (about two days) and `MAX_ORACLES = 10`.
+- Reason: two days gives liquidity providers time to withdraw before an upgrade they object to; ten oracles is far more than a quorum of two or three needs while keeping the median computation cheap.
+- Consequences: both are constants in `cropvane-types`; changing them is a spec change.
+
+## 2026-11-29: Local Windows builds use the GNU toolchain
+
+- Status: accepted
+- Context: The maintainer's Windows machine has no Visual Studio C++ build tools, so the default MSVC toolchain cannot link build scripts.
+- Decision: build and test locally with `1.100.0-x86_64-pc-windows-gnu` via `RUSTUP_TOOLCHAIN`; CI uses Linux and the pinned `1.100.0`.
+- Reason: same compiler version, no extra install of several gigabytes.
+- Consequences: documented in the README quick start; CI remains the reference build.
+
 ## 2026-11-28: Project and repo names
 
 - Status: accepted
