@@ -4,6 +4,19 @@ All notable changes to this repo are recorded here. The format follows Keep a Ch
 
 ## [Unreleased]
 
+### Added (M1 contracts on testnet)
+
+- `index`: oracle registry (at most ten, never below the quorum), readings checked for freshness and duplicates, and one value per region and period finalized as the median once the quorum has reported.
+- `pool`: share-based deposits and withdrawals on internally tracked assets, pause (withdrawals stay open), refusal of deposits into a depleted pool, and premium, reserve, release and pay calls for the policy contract only.
+- `policy`: products with validated seasons, triggers and rates; `buy_policy` before the season starts; `settle` by anyone once the season has ended and the index is final.
+- Admin transfer signed by both admins, and upgrades delayed by `UPGRADE_DELAY_LEDGERS`, on all three contracts.
+- Tests for every function's success path and every error it returns, auth failures, and a full season that conserves every token.
+- `scripts/deploy-testnet.sh` deploys in the order of `SPEC.md` and writes `deployments/testnet.json`; `scripts/season-testnet.sh` runs a season on testnet from deposit to payout.
+
+### Changed (M1)
+
+- Wasm size budgets raised to the M1 sizes plus 20%.
+
 ### Added (M0 bootstrap)
 
 - Full specification of the `index`, `pool` and `policy` contracts in `SPEC.md`: constructors, functions, storage keys, numbered errors, events and rules, each marked with its milestone.
