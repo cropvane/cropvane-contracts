@@ -2,33 +2,31 @@
 
 The state of this repo for whoever works on it next, human or agent. Rewrite this file at the end of every working session; do not append a diary. Keep it under one screen.
 
-Last updated: 2026-12-02 (M1 session)
+Last updated: 2026-12-03 (M4 Wave-ready session)
 
 ## Status
 
-Current milestone: M1 contracts on testnet, done on branch `m1-contracts`, open as the M1 pull request into `main`.
-Locally: fmt, clippy, 91 tests, `stellar contract build` and the size budgets all pass. Deployed to testnet (`deployments/testnet.json`), and `scripts/season-testnet.sh` ran a full season there with the correct payout.
-M0 was merged into `main` on 2026-12-02. Merge M1 with a merge commit too, not squash.
+Current milestone: M4 Wave-ready, on branch `m4-wave`, which starts from `m1-contracts` (the M1 pull request is still open).
+`docs/THREAT_MODEL.md` covers the whole system. 26 Wave issues are open: 12 here (#3 to #14), 6 in cropvane-oracle-adapter (#3 to #8), 8 in cropvane-web (#3 to #10), each labelled `wave` and `complexity: 100/150/200` (3,750 points in all).
+M2 (oracle adapter) and M3 (web app, checked by a person with Freighter) are done on their own branches.
 
 ## Done in the last session
 
-- `index`: oracle registry, readings with freshness and duplicate checks, median at quorum, admin transfer, time-locked upgrades.
-- `pool`: deposits, withdrawals, pause, depleted-pool refusal, premium, reserve, release and pay for the policy contract, admin transfer, upgrades.
-- `policy`: products, `buy_policy`, `settle`, admin transfer, upgrades; a full-season test that checks token conservation.
-- Deploy and season scripts, the testnet deployment, wasm budgets raised to the M1 sizes, plus DECISIONS, CHANGELOG, ARCHITECTURE and README.
+- Threat model: oracle manipulation, pool insolvency, admin key, other threats, open problems linked to issues.
+- Wave issues written to the Drips guide: description, context, files, steps, acceptance criteria, test commands, example commit, guidelines.
+- README and SECURITY.md link the threat model.
 
 ## In progress
 
-- The M1 pull request, waiting for CI and review.
+- The demo video for the README (M4 asks for a link). It needs a person to record the app on testnet.
 
 ## Next step
 
-Get CI (Linux) green on the M1 pull request and merge it. Then write the starter issues from `docs/PROJECT_PLAN.md` using the Drips issue template (M4 asks for 20 or more).
+Merge in order with merge commits: M1 here, then M4 (retarget it to `main`); oracle adapter M0 then M2; web M0 then M3. The issues point at files that exist only on those branches, so merge before announcing the Wave. Then record the demo video and add its link to the README.
 
 ## Open questions
 
-- Coverage gate: CI uploads coverage but does not yet fail on a drop. M1 now gives a baseline; add the gate (`docs/standards/03-quality-and-ci.md`).
-- Event snapshot tests are left as starter issue 9, not done in M1.
+- Testnet runs with quorum 2, which the threat model shows a single oracle can bend (#3). Redeploying with three oracles needs a third data source (oracle adapter #7).
 
 ## Things that will bite you
 
