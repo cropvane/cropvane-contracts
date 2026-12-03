@@ -111,12 +111,12 @@ The admin is one key. On testnet the same key is also the USDC issuer and the mi
 
 In order of how much they matter before mainnet:
 
-1. **Quorum 2 is a mean, not a median.** Deploy with three or more oracles and an odd quorum, and refuse an even quorum in the constructor.
-2. **Oracles can finalize a season before it ends.** Tie periods to an end time in the index and refuse readings observed before it.
-3. **Oracle registration has no time lock.** Give `add_oracle` the same delay as upgrades, so providers can react.
-4. **Single admin key.** A multisig, planned for M5, also as the USDC trust anchor on mainnet.
-5. **Providers can leave before a loss.** A withdrawal delay or loss-aware share price.
-6. **Products for finalized periods.** `create_product` should refuse a (region, period) the index has already finalized.
-7. **No dispute window.** A short delay between quorum and final, in which the admin or a third oracle can challenge an outlier.
+1. **Quorum 2 is a mean, not a median.** Deploy with three or more oracles and an odd quorum, and refuse an even quorum in the constructor ([#3](https://github.com/cropvane/cropvane-contracts/issues/3)); a third data source makes three oracles possible ([oracle adapter #7](https://github.com/cropvane/cropvane-oracle-adapter/issues/7)).
+2. **Oracles can finalize a season before it ends.** Tie periods to an end time in the index and refuse readings observed before it ([#4](https://github.com/cropvane/cropvane-contracts/issues/4)).
+3. **Oracle registration has no time lock.** Give `add_oracle` the same delay as upgrades, so providers can react ([#5](https://github.com/cropvane/cropvane-contracts/issues/5)); the web app warns of pending upgrades ([web #9](https://github.com/cropvane/cropvane-web/issues/9)) and the adapter alerts on admin events ([oracle adapter #6](https://github.com/cropvane/cropvane-oracle-adapter/issues/6)).
+4. **Single admin key.** A multisig, planned for M5, also as the USDC trust anchor on mainnet. Not a Wave issue: it needs the owner's keys.
+5. **Providers can leave before a loss.** A withdrawal delay or loss-aware share price ([#11](https://github.com/cropvane/cropvane-contracts/issues/11)).
+6. **Products for finalized periods.** `create_product` should refuse a (region, period) the index has already finalized ([#6](https://github.com/cropvane/cropvane-contracts/issues/6)).
+7. **No dispute window.** A short delay between quorum and final, in which the admin or a third oracle can challenge an outlier. Not yet an issue: it needs a design discussion first.
 
-Each of these has a matching Wave issue.
+Smaller fixes from this document are Wave issues too: a bound on readings ([#12](https://github.com/cropvane/cropvane-contracts/issues/12)), a cap on cover per product ([#14](https://github.com/cropvane/cropvane-contracts/issues/14)), restoring archived policies ([oracle adapter #5](https://github.com/cropvane/cropvane-oracle-adapter/issues/5)), divergence warnings between oracles ([oracle adapter #8](https://github.com/cropvane/cropvane-oracle-adapter/issues/8)), a Content-Security-Policy ([web #6](https://github.com/cropvane/cropvane-web/issues/6)) and per-region exposure on the pool page ([web #8](https://github.com/cropvane/cropvane-web/issues/8)).
