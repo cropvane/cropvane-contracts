@@ -2,11 +2,11 @@
 
 The state of this repo for whoever works on it next, human or agent. Rewrite this file at the end of every working session; do not append a diary. Keep it under one screen.
 
-Last updated: 2026-12-03 (M4 Wave-ready session)
+Last updated: 2026-12-04 (M4 Wave-ready session)
 
 ## Status
 
-Current milestone: M4 Wave-ready, on branch `m4-wave`, which starts from `m1-contracts` (the M1 pull request is still open).
+Current milestone: M4 Wave-ready, done. M1 and M4 are merged into `main`, as are the oracle adapter's M0 and M2 and the web app's M0 and M3. The demo video is in cropvane-web (`docs/demo/cropvane-demo.mp4`) and linked from the README.
 `docs/THREAT_MODEL.md` covers the whole system. 26 Wave issues are open: 12 here (#3 to #14), 6 in cropvane-oracle-adapter (#3 to #8), 8 in cropvane-web (#3 to #10), each labelled `wave` and `complexity: 100/150/200` (3,750 points in all).
 M2 (oracle adapter) and M3 (web app, checked by a person with Freighter) are done on their own branches.
 
@@ -18,11 +18,11 @@ M2 (oracle adapter) and M3 (web app, checked by a person with Freighter) are don
 
 ## In progress
 
-- The demo video for the README (M4 asks for a link). It needs a person to record the app on testnet.
+- Nothing.
 
 ## Next step
 
-Merge in order with merge commits: M1 here, then M4 (retarget it to `main`); oracle adapter M0 then M2; web M0 then M3. The issues point at files that exist only on those branches, so merge before announcing the Wave. Then record the demo video and add its link to the README.
+Apply to the Drips Wave with the 26 open issues, then review contributors' pull requests. Before mainnet (M5): the open problems in `docs/THREAT_MODEL.md`, an external review and a multisig admin.
 
 ## Open questions
 
