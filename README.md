@@ -32,6 +32,8 @@ The full interface (every function, storage key, error code and event) is in [`S
 | --- | --- |
 | M0 bootstrap: workspace, constructors, CI | done |
 | M1 contracts on testnet: full logic, tests, deploy script, scripted season | done |
+| M2 oracle adapter, M3 web app (in their repos) | done |
+| M4 Wave-ready: threat model, 26 Wave issues | done; demo video still to record |
 
 What works now: everything in `SPEC.md`. Oracles report rainfall and the index finalizes the median once a quorum agrees. Providers fund the pool, farmers buy cover before the season starts, and anyone settles a policy after the season ends, which pays the drought or flood rate straight to the farmer. Admin transfer and time-locked upgrades work on all three contracts. See [`HANDOFF.md`](HANDOFF.md) for the current state and next step.
 
@@ -85,6 +87,7 @@ $env:RUSTUP_TOOLCHAIN = "1.100.0-x86_64-pc-windows-gnu"
 | [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) | Every CropVane repo, milestones and starter issues |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How this repo fits into CropVane |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Dated decisions |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | What can go wrong across all three repos, and the open problems |
 | [`docs/standards/`](docs/standards/) | Engineering standards shared by every CropVane repo |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to pick an issue and open a pull request |
 | [`AGENTS.md`](AGENTS.md) | Rules for anyone, human or agent, changing this repo |
