@@ -26,6 +26,10 @@ flowchart LR
 
 The full interface (every function, storage key, error code and event) is in [`SPEC.md`](SPEC.md).
 
+## Demo
+
+[Watch the one-minute demo](https://github.com/cropvane/cropvane-web/blob/main/docs/demo/cropvane-demo.mp4): a farmer buys a cover and is paid for a drought season, a provider funds the pool, and the admin page. The scripted season on testnet (below) runs the same steps on chain.
+
 ## Status
 
 | Milestone | State |
@@ -33,7 +37,7 @@ The full interface (every function, storage key, error code and event) is in [`S
 | M0 bootstrap: workspace, constructors, CI | done |
 | M1 contracts on testnet: full logic, tests, deploy script, scripted season | done |
 | M2 oracle adapter, M3 web app (in their repos) | done |
-| M4 Wave-ready: threat model, 26 Wave issues | done; demo video still to record |
+| M4 Wave-ready: threat model, 26 Wave issues, [demo video](https://github.com/cropvane/cropvane-web/blob/main/docs/demo/cropvane-demo.mp4) | done |
 
 What works now: everything in `SPEC.md`. Oracles report rainfall and the index finalizes the median once a quorum agrees. Providers fund the pool, farmers buy cover before the season starts, and anyone settles a policy after the season ends, which pays the drought or flood rate straight to the farmer. Admin transfer and time-locked upgrades work on all three contracts. See [`HANDOFF.md`](HANDOFF.md) for the current state and next step.
 
