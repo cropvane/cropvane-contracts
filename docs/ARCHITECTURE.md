@@ -38,7 +38,14 @@ This repo: **cropvane-contracts** (Soroban smart contracts (Rust)).
 
 ## Data flow
 
-Filled in at M1: step by step for the main flow, naming which component does each step.
+One season, as `scripts/season-testnet.sh` runs it and the full-season test in `contracts/policy` checks it:
+
+1. **Fund.** A provider calls `pool.deposit(provider, amount)`. The pool moves the tokens in and mints shares at the current price of `TotalAssets / TotalShares`.
+2. **List.** The admin calls `policy.create_product(product)`: region, period, season dates, drought and flood triggers with their payout rates, and the premium rate.
+3. **Buy.** Before `season_start`, a farmer calls `policy.buy_policy(farmer, product, sum_insured)`. The policy contract computes the premium and the maximum payout, checks `pool.free_liquidity()`, then calls `pool.receive_premium(farmer, premium)`, which moves the premium from the farmer into the pool and raises `TotalAssets`, and `pool.reserve(max_payout)`, which sets that amount aside.
+4. **Observe.** After the season, each registered oracle calls `index.submit_reading(oracle, region, period, rainfall_mm_x10, observed_at)`. When the number of readings reaches the quorum, the index stores their median as the final value and emits `reading_finalized`.
+5. **Settle.** Anyone (in M2, the keeper) calls `policy.settle(policy_id)` once `season_end` has passed. The policy contract reads `index.finalized(region, period)` and picks the drought rate below the drought trigger, the flood rate above the flood trigger, or nothing. It calls `pool.pay(farmer, payout)` and `pool.release(max_payout - payout)`.
+6. **Withdraw.** A provider calls `pool.withdraw(provider, shares)` and receives the shares' value: deposits, plus premiums, minus payouts, in proportion.
 
 ## Trust boundaries
 
@@ -65,7 +72,8 @@ Filled in at M1: step by step for the main flow, naming which component does eac
 
 | Dependency | Used for | What happens if it is down |
 | --- | --- | --- |
-| Stellar RPC (testnet) | reads, simulation, submission | to be filled in at M1 |
+| Stellar RPC (testnet) | the deploy and season scripts, through the Stellar CLI's network config | the scripts stop with the CLI's error; nothing is half-written on-chain except contracts already deployed, and a rerun deploys a fresh set |
+| Friendbot (testnet) | funding identities the scripts generate | new identities cannot be funded; existing ones keep working |
 
 ## Deployment
 
