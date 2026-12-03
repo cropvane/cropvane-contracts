@@ -85,6 +85,7 @@ $env:RUSTUP_TOOLCHAIN = "1.100.0-x86_64-pc-windows-gnu"
 | [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) | Every CropVane repo, milestones and starter issues |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How this repo fits into CropVane |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Dated decisions |
+| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | What can go wrong across all three repos, and the open problems |
 | [`docs/standards/`](docs/standards/) | Engineering standards shared by every CropVane repo |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to pick an issue and open a pull request |
 | [`AGENTS.md`](AGENTS.md) | Rules for anyone, human or agent, changing this repo |
