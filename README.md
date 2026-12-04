@@ -45,11 +45,13 @@ What works now: everything in `SPEC.md`. Oracles report rainfall and the index f
 
 The contracts are deployed on Stellar testnet; their ids are in [`deployments/testnet.json`](deployments/testnet.json).
 
-| Contract | Id |
-| --- | --- |
-| `index` | [`CCTUCYF6…FORRQ`](https://stellar.expert/explorer/testnet/contract/CCTUCYF6ABAMA7JDDLT44F6I27O6PQCKUXSQNDOZ4INUDK7TLZHFORRQ) |
-| `pool` | [`CBNITB33…GX76N`](https://stellar.expert/explorer/testnet/contract/CBNITB33NZ3M7YLP5GB44IYEB76YZLCQDV33CEVXUT7AELAMNEVGX76N) |
-| `policy` | [`CBC4IS7E…OQI7E`](https://stellar.expert/explorer/testnet/contract/CBC4IS7EFMFIBRDNYMV4BFKQMP4P4NPXYQYL3PVQMALIF7VNCMXOQI7E) |
+| Contract | Id | Deploy transaction | Ledger |
+| --- | --- | --- | --- |
+| `index` | [`CCTUCYF6…FORRQ`](https://stellar.expert/explorer/testnet/contract/CCTUCYF6ABAMA7JDDLT44F6I27O6PQCKUXSQNDOZ4INUDK7TLZHFORRQ) | [`f84d822e…`](https://stellar.expert/explorer/testnet/tx/f84d822ed5ae4771ecdf90f0c3f65cf354b470121286b26f24fc55102e0c4342) | [6,024,897](https://stellar.expert/explorer/testnet/ledger/6024897) |
+| `pool` | [`CBNITB33…GX76N`](https://stellar.expert/explorer/testnet/contract/CBNITB33NZ3M7YLP5GB44IYEB76YZLCQDV33CEVXUT7AELAMNEVGX76N) | [`88e5800b…`](https://stellar.expert/explorer/testnet/tx/88e5800b854f8b7237f8ff20d5c03b3d3d326bbbd9556e3ae1a46ae36fbf60a6) | [6,024,905](https://stellar.expert/explorer/testnet/ledger/6024905) |
+| `policy` | [`CBC4IS7E…OQI7E`](https://stellar.expert/explorer/testnet/contract/CBC4IS7EFMFIBRDNYMV4BFKQMP4P4NPXYQYL3PVQMALIF7VNCMXOQI7E) | [`f8be5a15…`](https://stellar.expert/explorer/testnet/tx/f8be5a156701650e8d5101fd969276537430ba20a36671b22f24705a0fae3b1e) | [6,024,913](https://stellar.expert/explorer/testnet/ledger/6024913) |
+
+Network: Stellar testnet. Deployed on 2026-12-01 by [`GCIPMBP7…ART5TR`](https://stellar.expert/explorer/testnet/account/GCIPMBP7MQBGNQF24YYE6454XIBY7LJEWM3UGSD2R5LPJNXLIUART5TR), which is also the admin of all three contracts.
 
 The pool asset is a test `USDC` issued by the admin, not Circle's USDC (see `docs/DECISIONS.md`).
 
