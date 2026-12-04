@@ -1,4 +1,7 @@
 target/
+# Built contracts; testdata/ holds the deliberate M0 builds the upgrade tests need.
+*.wasm
+!testdata/*.wasm
 **/*.rs.bk
 .stellar/
 test_snapshots/
