@@ -26,6 +26,10 @@ flowchart LR
 
 The full interface (every function, storage key, error code and event) is in [`SPEC.md`](SPEC.md).
 
+## Try it
+
+The web app runs against these testnet contracts at **[cropvane-web.vercel.app](https://cropvane-web.vercel.app)**. Use Freighter or another Stellar wallet set to Testnet; ask for test USDC in an issue.
+
 ## Demo
 
 [Watch the one-minute demo](https://github.com/cropvane/cropvane-web/blob/main/docs/demo/cropvane-demo.mp4): a farmer buys a cover and is paid for a drought season, a provider funds the pool, and the admin page. The scripted season on testnet (below) runs the same steps on chain.
