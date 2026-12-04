@@ -25,7 +25,6 @@ Until milestone M0 creates the project files, these commands will not run yet; M
 ## Checklists for this repo
 
 - `docs/standards/06-security-checklist.md`: run the sections that apply to your change before every pull request, and the full audit before a release candidate.
-- `docs/standards/09-agent-skills.md`: optional agent skills for this repo type and the built-in practices to follow without them.
 - `docs/standards/10-commit-practice.md`: commit in batches while building; batch order and examples.
 
 ## Source of truth inside this repo
