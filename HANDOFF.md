@@ -22,6 +22,8 @@ M2 (oracle adapter) and M3 (web app, checked by a person with Freighter) are don
 
 ## Next step
 
+Repo upkeep, spread out so the history grows steadily: security checks (Dependabot, dependency review, ClamAV scan) were added on 2026-12-17. Week of 2026-12-21: add a release workflow and tag `v0.1.0` (branch `chore/release-workflow`). Week of 2026-12-28: add `roadmap.md` (branch `docs/roadmap`). Both branches are prepared locally only.
+
 Apply to the Drips Wave with the 26 open issues, then review contributors' pull requests. Before mainnet (M5): the open problems in `docs/THREAT_MODEL.md`, an external review and a multisig admin.
 
 ## Open questions
