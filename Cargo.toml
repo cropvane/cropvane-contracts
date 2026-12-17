@@ -15,7 +15,7 @@ repository = "https://github.com/cropvane/cropvane-contracts"
 rust-version = "1.100.0"
 
 [workspace.dependencies]
-soroban-sdk = "29.0.1"
+soroban-sdk = "30.0.0"
 cropvane-types = { path = "crates/types" }
 
 [profile.release]
