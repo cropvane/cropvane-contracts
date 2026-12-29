@@ -2,7 +2,7 @@
 
 The state of this repo for whoever works on it next, human or agent. Rewrite this file at the end of every working session; do not append a diary. Keep it under one screen.
 
-Last updated: 2026-12-04 (M4 Wave-ready session)
+Last updated: 2026-12-29 (release workflow)
 
 ## Status
 
@@ -22,7 +22,7 @@ M2 (oracle adapter) and M3 (web app, checked by a person with Freighter) are don
 
 ## Next step
 
-Repo upkeep, spread out so the history grows steadily: security checks (Dependabot, dependency review, ClamAV scan) were added on 2026-12-17. Week of 2026-12-21: add a release workflow and tag `v0.1.0` (branch `chore/release-workflow`). Week of 2026-12-28: add `roadmap.md` (branch `docs/roadmap`). Both branches are prepared locally only.
+Repo upkeep, spread out so the history grows steadily: security checks were added on 2026-12-17 and a release workflow (`.github/workflows/release.yml`) on 2026-12-29. It runs when a tag `vX.Y.Z` is pushed: it builds the wasm, checks sizes, runs the tests and publishes a GitHub release with the wasm files, `SHA256SUMS` and the matching `CHANGELOG.md` section as notes. Before tagging `v0.1.0`, rename `[Unreleased]` in `CHANGELOG.md` to `[0.1.0]` (the workflow fails without that section). Next: `docs/roadmap.md` (branch `docs/roadmap`).
 
 Apply to the Drips Wave with the 26 open issues, then review contributors' pull requests. Before mainnet (M5): the open problems in `docs/THREAT_MODEL.md`, an external review and a multisig admin.
 
