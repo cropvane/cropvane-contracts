@@ -346,6 +346,29 @@ fn buy_policy_closes_when_the_season_starts() {
 }
 
 #[test]
+fn buy_policy_rejects_a_product_whose_index_is_already_final() {
+    let w = world(1_000 * USDC);
+    let farmer = w.farmer(100 * USDC);
+    let product = machakos(&w.env);
+    // Both oracles report before the season starts, which finalizes the index.
+    for oracle in &w.oracles {
+        w.index
+            .submit_reading(oracle, &product.region, &product.period, &2_000, &NOW);
+    }
+    assert_eq!(
+        w.index.finalized(&product.region, &product.period),
+        Some(2_000)
+    );
+    assert_eq!(
+        w.book.try_buy_policy(&farmer, &w.product(), &(10 * USDC)),
+        Err(Ok(PolicyError::IndexAlreadyFinal.into()))
+    );
+    // Nothing was charged or reserved.
+    assert_eq!(w.token.balance(&farmer), 100 * USDC);
+    assert_eq!(w.pool.reserved(), 0);
+}
+
+#[test]
 fn buy_policy_rejects_amounts_too_small_to_price() {
     let w = world(1_000 * USDC);
     let farmer = w.farmer(USDC);

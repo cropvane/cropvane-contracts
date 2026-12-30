@@ -43,6 +43,7 @@ pub enum PolicyError {
     AlreadySettled = 10,
     UpgradeNotProposed = 11,
     UpgradeDelayNotElapsed = 12,
+    IndexAlreadyFinal = 13,
 }
 
 /// A rainfall cover for one region and season.
@@ -317,7 +318,7 @@ impl PolicyBook {
     }
 
     /// Sells `farmer` a cover of `sum_insured` under `product` before its
-    /// season starts. The premium moves from the farmer to the pool, and the
+    /// season starts, and only while the index has no final value for it. The premium moves from the farmer to the pool, and the
     /// pool reserves the largest payout the policy can make.
     pub fn buy_policy(env: Env, farmer: Address, product: Symbol, sum_insured: i128) -> u64 {
         farmer.require_auth();
@@ -328,6 +329,11 @@ impl PolicyBook {
         let now = env.ledger().timestamp();
         if now >= product.season_start {
             panic_with_error!(&env, PolicyError::SaleClosed);
+        }
+        // Cover is not sold once the outcome is known.
+        let index = IndexClient::new(&env, &read_address(&env, &DataKey::Index));
+        if index.finalized(&product.region, &product.period).is_some() {
+            panic_with_error!(&env, PolicyError::IndexAlreadyFinal);
         }
         if sum_insured <= 0 {
             panic_with_error!(&env, PolicyError::InvalidAmount);
