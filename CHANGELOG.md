@@ -13,6 +13,10 @@ All notable changes to this repo are recorded here. The format follows Keep a Ch
 - Tests for every function's success path and every error it returns, auth failures, and a full season that conserves every token.
 - `scripts/deploy-testnet.sh` deploys in the order of `SPEC.md` and writes `deployments/testnet.json`; `scripts/season-testnet.sh` runs a season on testnet from deposit to payout.
 
+### Fixed
+
+- `policy`: `buy_policy` now rejects a product whose (region, period) is already final in the index, with the new error `IndexAlreadyFinal` (13), so cover cannot be bought once the outcome is known. Contracts already deployed on testnet need redeploying to get this.
+
 ### Changed (M1)
 
 - Wasm size budgets raised to the M1 sizes plus 20%.

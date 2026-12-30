@@ -199,14 +199,14 @@ Policy {
 | `__constructor(admin, index: Address, pool: Address)` | none | | | M0 |
 | `index() -> Address`, `pool() -> Address` | view | | | M0 |
 | `create_product(product: Product)` | admin | `ProductExists`, `InvalidProduct` | `product_created {id} region, period, season_start, season_end` | M1 |
-| `buy_policy(farmer, product: Symbol, sum_insured: i128) -> u64` | farmer | `ProductNotFound`, `SaleClosed`, `InvalidAmount`, `InsufficientFreeLiquidity` | `policy_bought {policy_id, farmer} product, sum_insured, premium` | M1 |
+| `buy_policy(farmer, product: Symbol, sum_insured: i128) -> u64` | farmer | `ProductNotFound`, `SaleClosed`, `IndexAlreadyFinal`, `InvalidAmount`, `InsufficientFreeLiquidity` | `policy_bought {policy_id, farmer} product, sum_insured, premium` | M1 |
 | `settle(policy_id: u64)` | anyone | `PolicyNotFound`, `SeasonNotEnded`, `IndexNotFinal`, `AlreadySettled` | `policy_settled {policy_id, farmer} rainfall_mm_x10, payout` | M1 |
 | `get_product(id) -> Option<Product>`, `get_policy(id) -> Option<Policy>` | view | | | M1 |
 
 Rules:
 
 - `create_product` accepts a product only if `season_start` is in the future, `season_start < season_end`, `drought_trigger_mm_x10 < flood_trigger_mm_x10`, both payout values are 1 to 10,000 bps and `premium_bps` is 1 to 10,000 bps. Otherwise `InvalidProduct`.
-- `buy_policy` is open while `now < season_start` (else `SaleClosed`). `premium = bps_of(sum_insured, premium_bps)` and `max_payout = bps_of(sum_insured, max(drought_payout_bps, flood_payout_bps))`; both must be above 0 (else `InvalidAmount`). The pool's free liquidity must cover `max_payout` (else `InsufficientFreeLiquidity`). The premium moves from the farmer to the pool through `pool.receive_premium`, then the pool reserves `max_payout`.
+- `buy_policy` is open while `now < season_start` (else `SaleClosed`) and while the index has no finalized value for the product's (region, period) (else `IndexAlreadyFinal`), so cover cannot be bought once the outcome is known. `premium = bps_of(sum_insured, premium_bps)` and `max_payout = bps_of(sum_insured, max(drought_payout_bps, flood_payout_bps))`; both must be above 0 (else `InvalidAmount`). The pool's free liquidity must cover `max_payout` (else `InsufficientFreeLiquidity`). The premium moves from the farmer to the pool through `pool.receive_premium`, then the pool reserves `max_payout`.
 - `settle` works once `now >= season_end` and the index has a finalized value for the product's (region, period). Payout is `bps_of(sum_insured, drought_payout_bps)` if rainfall is below the drought trigger, `bps_of(sum_insured, flood_payout_bps)` if above the flood trigger, otherwise 0. The pool pays the payout to the farmer and releases the rest of `max_payout`.
 
 ### Errors (`PolicyError`)
@@ -225,6 +225,7 @@ Rules:
 | 10 | `AlreadySettled` |
 | 11 | `UpgradeNotProposed` |
 | 12 | `UpgradeDelayNotElapsed` |
+| 13 | `IndexAlreadyFinal` |
 
 ## Deployment order
 
